@@ -6,6 +6,11 @@ namespace Forebill.Estimation;
 /// <summary>AWS services beyond the common ones.</summary>
 public static partial class Estimator
 {
+    static void Emr(Context c, string label, string type, decimal n)
+    {
+        c.Add($"{label}, {type}", "hours", Hours * n, "ec2/linux/" + type); c.Add($"EMR charge, {type}", "hours", Hours * n, "emr/" + type);
+    }
+
     static readonly Dictionary<string, Action<Context>> MoreAws = new()
     {
         ["aws_sns_topic"] = c => { c.AddUsage("Messages published", "requests", "requests_millions", "sns/requests", M); c.AddUsage("HTTP deliveries", "deliveries", "http_millions", "sns/http", M); c.AddUsage("Emails", "emails", "emails_thousands", "sns/email", 1000); },
@@ -37,6 +42,52 @@ public static partial class Estimator
             if (t.StartsWith("ra3")) c.AddUsage("Managed storage", "GB-month", "storage_gb", "redshift/storage");
         },
         ["aws_redshiftserverless_workgroup"] = c => c.AddUsage($"Compute at {c.Number("base_capacity", 128):0} RPU", "RPU-hours", "active_hours", "redshift/rpu", c.Number("base_capacity", 128)),
+        ["aws_memorydb_cluster"] = c =>
+        {
+            string t = c.Need("node_type"), e = c.Text("engine", "redis"); decimal shards = c.Number("num_shards", 1), copies = c.Number("num_replicas_per_shard", 1) + 1;
+            c.Add($"Nodes, {t}", "hours", Hours * shards * copies, $"memorydb/{e}/{t}"); c.AddUsage("Data written", "GB", "data_gb", "memorydb/written/" + e);
+        },
+        ["aws_dax_cluster"] = c => { string t = c.Need("node_type"); c.Add($"Nodes, {t}", "hours", Hours * c.Number("replication_factor", 1), "dax/" + t); },
+        ["aws_globalaccelerator_accelerator"] = c => { c.Add("Accelerator", "hours", Hours, "accelerator/hours"); c.Note("The extra charge for each GB depends on both ends of the traffic and is not included."); },
+        ["aws_acmpca_certificate_authority"] = c =>
+        {
+            string kind = c.Text("usage_mode", "GENERAL_PURPOSE") == "SHORT_LIVED_CERTIFICATE" ? "short" : "general";
+            c.Add("Private certificate authority", "months", 1, "acmpca/" + kind); c.AddUsage("Certificates", "certificates", "certificates", "acmpca/certificate/" + kind);
+        },
+        ["aws_dx_connection"] = c => { string b = c.Need("bandwidth"); c.Add($"Port, {b}", "hours", Hours, "dx/" + b.Replace("bps", "")); c.Note("Data sent out over the connection and the line of your provider are not included."); },
+        ["aws_cognito_user_pool"] = c => { string tier = c.Text("user_pool_tier", "ESSENTIALS").ToLowerInvariant(); c.AddUsage($"Monthly users, {tier}", "users", "users_thousands", "cognito/" + tier, 1000); },
+        ["aws_appsync_graphql_api"] = c => { c.AddUsage("Requests", "requests", "requests_millions", "appsync/requests", M); c.AddUsage("Live updates", "messages", "updates_millions", "appsync/updates", M); },
+        ["aws_appsync_api_cache"] = c =>
+        {
+            string t = c.Need("type"); string gb = t switch { "SMALL" or "T2_SMALL" => "1.55", "MEDIUM" or "T2_MEDIUM" => "3.22", "LARGE" or "R4_LARGE" => "12.3", "XLARGE" or "R4_XLARGE" => "25.05", "LARGE_2X" or "R4_2XLARGE" => "50.47", "LARGE_4X" or "R4_4XLARGE" => "101.38", "LARGE_8X" or "R4_8XLARGE" => "203.26", "LARGE_12X" => "317.77", _ => throw new NotPricedException($"cache type {t} is not known") };
+            c.Add($"Cache, {gb} GB", "hours", Hours, $"appsync/cache/{gb}GB");
+        },
+        ["aws_apprunner_service"] = c =>
+        {
+            // Memory is paid while the service exists, processors only while it answers requests.
+            decimal Units(string path, decimal fallback) => decimal.TryParse(c.Text(path, "").Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 0 ? n >= 128 ? n / 1024 : n : fallback;
+            c.Add("Memory of one instance", "GB-hours", Hours * Units("instance_configuration.0.memory", 2), "apprunner/memory"); c.AddUsage("Processors while active", "vCPU-hours", "active_hours", "apprunner/cpu", Units("instance_configuration.0.cpu", 1));
+        },
+        ["aws_cloudhsm_v2_hsm"] = c =>
+        {
+            string t = (c.Project.Linked(c.R.Get("cluster_id"))?.Get("hsm_type") as string) ?? "hsm1.medium"; c.Add($"Security module, {t}", "hours", Hours, "cloudhsm/" + t);
+        },
+        ["aws_prometheus_workspace"] = c => { c.AddUsage("Samples stored", "samples", "samples_millions", "prometheus/samples", M); c.AddUsage("Storage", "GB-month", "storage_gb", "prometheus/storage"); },
+        ["aws_prometheus_scraper"] = c => { c.Add("Collector", "hours", Hours, "prometheus/collector"); c.Note("The collected samples are not included."); },
+        ["aws_grafana_workspace"] = c => { c.AddUsage("Editors", "users", "editors", "grafana/editor"); c.AddUsage("Viewers", "users", "viewers", "grafana/viewer"); },
+        ["aws_lightsail_instance"] = c =>
+        {
+            var p = c.Need("bundle_id").Split('_'); string gb = p[0] switch { "nano" => "0.5", "micro" => "1", "small" => "2", "medium" => "4", "large" => "8", "xlarge" => "16", "2xlarge" => "32", "4xlarge" => "64", _ => throw new NotPricedException($"bundle {string.Join('_', p)} is not known") };
+            c.Add($"Instance, {gb} GB", "hours", Hours, $"lightsail/{gb}GB{(p.Contains("win") ? "_win" : "")}{(p.Contains("ipv6") ? "_IPv6" : "")}");
+        },
+        ["aws_emr_cluster"] = c =>
+        {
+            Emr(c, "Main node", c.Need("master_instance_group.0.instance_type"), c.Number("master_instance_group.0.instance_count", 1));
+            if (c.Count("core_instance_group") > 0) Emr(c, "Core nodes", c.Need("core_instance_group.0.instance_type"), c.Number("core_instance_group.0.instance_count", 1));
+            c.Note("Disks are not included. The cluster is priced as if it runs all month.");
+        },
+        ["aws_emr_instance_group"] = c => Emr(c, "Task nodes", c.Need("instance_type"), c.Number("instance_count", 1)),
+        ["aws_datasync_task"] = c => c.AddUsage("Data copied", "GB", "data_gb", "datasync/gb"),
         ["aws_docdb_cluster"] = c => { c.AddUsage("Storage", "GB-month", "storage_gb", "docdb/storage"); c.AddUsage("Storage requests", "requests", "io_millions", "docdb/io", M); },
         ["aws_docdb_cluster_instance"] = c => c.Add(c.Need("instance_class"), "hours", Hours, "docdb/" + c.Need("instance_class")),
         ["aws_neptune_cluster"] = c => { c.AddUsage("Storage", "GB-month", "storage_gb", "neptune/storage"); c.AddUsage("Storage requests", "requests", "io_millions", "neptune/io", M); },

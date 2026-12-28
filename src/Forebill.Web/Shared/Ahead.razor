@@ -11,6 +11,12 @@
             <table><thead><tr><th>Traffic</th>@if (_users is not null) { <th class="n">Users</th> }<th class="n">A month</th>@if (_users is not null) { <th class="n">For each user</th> }<th>At the limit</th></tr></thead>
                 <tbody>@foreach (var g in _grow) { <tr><td>× @g.Factor</td>@if (_users is not null) { <td class="n">@Report.Short(_users.Value * g.Factor)</td> }<td class="n"><b>@Report.Usd(g.Total)</b></td>@if (_users is not null) { <td class="n">@((g.PerUser!.Value * Report.Rate).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture)) @Report.Currency</td> }<td>@string.Join(", ", g.AtLimit)</td></tr> }</tbody></table>
             break;
+        case "forecast":
+            <p><label>Traffic grows each month, % <input type="number" min="0" max="1000" inputmode="decimal" value="@_growth" @onchange='x => { _growth = decimal.TryParse((string?)x.Value, System.Globalization.CultureInfo.InvariantCulture, out var n) ? Math.Clamp(n, 0, 1000) : 0; Work(); }' /></label></p>
+            <table><thead><tr><th>Month</th><th class="n">A month</th><th>What happens</th></tr></thead>
+                <tbody>@foreach (var m in _months) { <tr><td>@m.First.ToString("yyyy-MM")</td><td class="n"><b>@Report.Usd(m.Total)</b></td><td>@string.Join("; ", m.Events)</td></tr> }</tbody></table>
+            <p>@Report.Usd(_months.Sum(m => m.Total)) for these 12 months.</p>
+            break;
         case "fit":
             <p><label>Budget for a month, @Report.Currency <input type="number" min="1" inputmode="decimal" value="@_budget" @onchange='x => { _budget = decimal.TryParse((string?)x.Value, System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null; Work(); }' /></label></p>
             @if (_fit is { } f)
@@ -55,8 +61,8 @@
 </div>
 @code {
     [Parameter] public EventCallback<IReadOnlyList<Fix>> OnApply { get; set; }
-    static readonly (string Id, string Name)[] Views = [("grow", "More traffic"), ("fit", "Fit a budget"), ("commit", "Commitments"), ("limits", "Highest bill"), ("calendar", "Price rises"), ("regions", "Regions"), ("group", "Groups")];
-    string _view = "grow", _by = "service", _here = ""; int _seen = -1; bool _busy; decimal? _users, _budget; decimal _most;
+    static readonly (string Id, string Name)[] Views = [("grow", "More traffic"), ("forecast", "Next 12 months"), ("fit", "Fit a budget"), ("commit", "Commitments"), ("limits", "Highest bill"), ("calendar", "Price rises"), ("regions", "Regions"), ("group", "Groups")];
+    string _view = "grow", _by = "service", _here = ""; int _seen = -1; bool _busy; decimal? _users, _budget; decimal _most, _growth = 5; List<Analysis.Month> _months = [];
     List<Analysis.GrowthStep> _grow = []; Analysis.FitResult? _fit; List<Analysis.RegionCost> _regions = []; List<Analysis.Commitment> _commit = []; List<Analysis.Exposed> _items = []; List<Analysis.Rise> _rises = []; List<(string Name, Money Total)> _groups = []; List<string> _tags = [];
 
     protected override async Task OnParametersSetAsync()
@@ -79,6 +85,7 @@
         switch (_view)
         {
             case "grow": _grow = Analysis.Grow(e, [1, 2, 5, 10, 100], _users); break;
+            case "forecast": _months = Analysis.Forecast(e.Project, c, 12, _growth); break;
             case "fit": _budget ??= Math.Round(e.Total.Expected * Report.Rate * 0.8m); _fit = Analysis.Fit(e, c, _budget.Value / Report.Rate, W.View); break;
             case "regions": _here = e.Project.Resources.Where(r => r.Region != "").GroupBy(r => r.Region).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? ""; _regions = Analysis.Regions(e.Project, c); if (_regions.All(r => r.Region != _here)) _regions = []; break;
             case "commit": _commit = Analysis.Commitments(e, c); break;

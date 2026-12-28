@@ -24,9 +24,10 @@ public static class PriceBookBuilder
         "AmazonECS", "AmazonCloudWatch", "awskms", "AWSSecretsManager", "AWSQueueService", "AmazonEFS", "AmazonES", "AWSDataTransfer", "AmazonECR",
         "AmazonSNS", "AmazonStates", "AmazonApiGateway", "AmazonKinesis", "AmazonKinesisFirehose", "AmazonMSK", "AmazonRedshift", "AmazonDocDB", "AmazonNeptune", "awswaf", "AWSNetworkFirewall", "AmazonFSx",
         "AmazonMQ", "AWSGlue", "AWSDatabaseMigrationSvc", "AWSCloudTrail", "AWSConfig", "AWSSystemsManager", "AmazonAthena", "AWSBackup", "AWSEvents", "AmazonMWAA", "AWSTransfer", "CodeBuild", "AmazonSageMaker",
+        "AmazonMemoryDB", "AmazonDAX", "AWSCertificateManager", "AWSDirectConnect", "AmazonCognito", "AWSAppSync", "AWSAppRunner", "CloudHSM", "AmazonPrometheus", "AmazonGrafana", "AmazonLightsail", "ElasticMapReduce", "AWSDataSync",
     ];
     /// <summary>Services with one file for the whole world.</summary>
-    static readonly string[] Global = ["AmazonRoute53", "AmazonCloudFront"];
+    static readonly string[] Global = ["AmazonRoute53", "AmazonCloudFront", "AWSGlobalAccelerator"];
     const string SpotUrl = "https://spot-bid-advisor.s3.amazonaws.com/spot-advisor-data.json";
 
     public static async Task<PriceBook> BuildAsync(HttpClient http, string region, Action<string>? log = null)
@@ -62,6 +63,8 @@ public static class PriceBookBuilder
                 try
                 {
                     using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+                    // Not every service exists in every region.
+                    if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) { log?.Invoke($"{service}: not offered in {region}"); return ("", []); }
                     resp.EnsureSuccessStatusCode();
                     await using var file = File.Create(temp);
                     await resp.Content.CopyToAsync(file);
@@ -107,7 +110,7 @@ public static class PriceBookBuilder
             if (C("TermType") != (reserved ? "Reserved" : "OnDemand")) continue;
             if (reserved && C("OfferingClass") is not ("standard" or "")) continue;
             string usage = C("usageType");
-            if (usage.StartsWith("Global-", StringComparison.Ordinal)) continue;
+            if (usage.StartsWith("Global-", StringComparison.Ordinal) && !Global.Contains(service)) continue;
             if (!Global.Contains(service)) usage = StripRegion(usage, region);
             if (Map(service, usage, C, out decimal divide) is not { } key) continue;
             if (reserved) { if (!(key.StartsWith("ec2/linux/") || key.StartsWith("rds/") && !key.StartsWith("rds/storage") || key.StartsWith("cache/"))) continue; key = "ri1/" + key; }
@@ -240,6 +243,20 @@ public static class PriceBookBuilder
             case "awswaf": return u switch { "WebACLV2" or "WebACL" => "waf/acl", "RuleV2" => "waf/rule", "RequestV2-Tier1" => "waf/requests", _ => null };
             case "AWSNetworkFirewall": return u switch { "Endpoint-Hour" => "netfw/hours", "Traffic-GB-Processed" => "netfw/gb", _ => null };
             case "AmazonFSx": return op.StartsWith("CreateFileSystem:") && (u.StartsWith("Storage") || u.StartsWith("ThroughputCapacity")) ? $"fsx/{op[17..].ToLowerInvariant()}/{u}" : null;
+            case "AWSGlobalAccelerator": return u == "Global-Accelerator-fixed-fee" ? "accelerator/hours" : null;
+            case "AmazonMemoryDB": return u.StartsWith("NodeUsage:") ? (u.EndsWith(":Valkey") ? "memorydb/valkey/" + u[10..^7] : "memorydb/redis/" + u[10..]) : u switch { "DataWritten" => "memorydb/written/redis", "DataWritten:Valkey" => "memorydb/written/valkey", _ => null };
+            case "AmazonDAX": return u.StartsWith("NodeUsage:") ? "dax/" + u[10..] : null;
+            case "AWSCertificateManager": return u switch { "PaidPrivateCA" => "acmpca/general", "ShortLivedCertificatePrivateCA" => "acmpca/short", "PrivateCertificatesIssued" => "acmpca/certificate/general", "ShortLivedCertificatesIssued" => "acmpca/certificate/short", _ => null };
+            case "AWSDirectConnect": return u.IndexOf("-PortUsage:", StringComparison.Ordinal) is > 0 and var port ? "dx/" + u[(port + 11)..] : null;
+            case "AmazonCognito": return u switch { "CognitoLiteMAU" => "cognito/lite", "CognitoEssentialsMAU" => "cognito/essentials", "CognitoPlusMAU" => "cognito/plus", _ => null };
+            case "AWSAppSync": return u.StartsWith("AppSyncCacheUsage:") ? "appsync/cache/" + u[18..] : u switch { "GraphQLInvocation" => "appsync/requests", "GraphQLNotification" => "appsync/updates", _ => null };
+            case "AWSAppRunner": return u switch { "AppRunner-vCPU-hours" => "apprunner/cpu", "AppRunner-Provisioned-GB-hours" => "apprunner/memory", _ => null };
+            case "CloudHSM": return u switch { "CloudHSMv2Usage" => "cloudhsm/hsm1.medium", "CloudHSMv2Usage-hsm2m.m" => "cloudhsm/hsm2m.medium", _ => null };
+            case "AmazonPrometheus": return u switch { "AMP:MetricSampleCount" => "prometheus/samples", "AMP:MetricStorageByteHrs" => "prometheus/storage", "AMP:CollectorHours" => "prometheus/collector", _ => null };
+            case "AmazonGrafana": return u switch { "Grafana:EditorUser" => "grafana/editor", "Grafana:ViewerUser" => "grafana/viewer", _ => null };
+            case "AmazonLightsail": return u.StartsWith("BundleUsage:") ? "lightsail/" + u[12..] : null;
+            case "ElasticMapReduce": return u.StartsWith("BoxUsage:") ? "emr/" + u[9..] : null;
+            case "AWSDataSync": return u == "Transferred-Bytes" ? "datasync/gb" : null;
             case "AmazonMQ":
                 foreach (var (lead, kind) in new[] { ("Single-AZUsage:", "activemq/single"), ("Multi-AZUsage:", "activemq/multi"), ("RabbitMQ-Single-InstanceUsage:", "rabbitmq/single"), ("RabbitMQ-3-InstanceUsage:", "rabbitmq/cluster") }) if (u.StartsWith(lead)) return $"mq/{kind}/{u[lead.Length..]}";
                 return u switch { "TimedStorage-ByteHrs" => "mq/activemq/storage", "TimedStorage-RabbitMQ-ByteHrs" => "mq/rabbitmq/storage", _ => null };

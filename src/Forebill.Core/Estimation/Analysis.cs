@@ -150,6 +150,62 @@ public static class Analysis
         return list;
     }
 
+    // ---- the next months
+    public sealed record Month(DateOnly First, decimal Total, decimal Growth, IReadOnlyList<string> Events);
+
+    /// <summary>The bill of each coming month, with traffic that grows by a percentage a month and the price rises that are already known.</summary>
+    public static List<Month> Forecast(Project project, Config config, int months = 12, decimal growPercent = 0)
+    {
+        var list = new List<Month>(); var keep = config.Today; decimal factor = 1; var full = new HashSet<string>();
+        try
+        {
+            var rises = Calendar(project, config, months + 1); var first = new DateOnly(keep.Year, keep.Month, 1);
+            for (int i = 1; i <= months; i++)
+            {
+                var day = first.AddMonths(i); config.Today = day; var step = Grow(Estimator.Run(project, config), [factor])[0];
+                var events = rises.Where(r => r.From > day.AddMonths(-1) && r.From <= day).Select(r => $"{r.Address}: {r.What}").ToList();
+                events.AddRange(step.AtLimit.Where(full.Add).Select(a => $"{a}: reaches the scaling limit"));
+                list.Add(new(day, step.Total, factor, events)); factor *= 1 + growPercent / 100;
+            }
+        }
+        finally { config.Today = keep; }
+        return list;
+    }
+
+    // ---- try a value without changing the code
+    public sealed record Trial(string Label, Estimate Estimate);
+
+    /// <summary>
+    /// Prices other values for settings, such as "aws_instance.web.instance_type=m7g.large". A list of values separated by commas gives one
+    /// result for each. The address may leave out instance keys, or name all resources of a type: "aws_ebs_volume.*.type=gp3".
+    /// </summary>
+    public static List<Trial> Try(Project project, Config config, IReadOnlyList<string> sets)
+    {
+        var fixedOnes = new List<(string, string, object?)>(); (string Text, List<(string Address, string Path)> At, string[] Values)? many = null;
+        foreach (var set in sets)
+        {
+            int eq = set.IndexOf('='); if (eq < 1 || eq == set.Length - 1) throw new ArgumentException($"{set} is not a setting. Write <address>.<setting>=<value>");
+            string left = set[..eq].Trim(); var values = set[(eq + 1)..].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries); var at = new List<(string, string)>();
+            foreach (var r in project.Resources)
+                if (new[] { r.Address, r.Declaration, r.Type + ".*" }.FirstOrDefault(n => left.StartsWith(n + ".", StringComparison.Ordinal)) is { } name) at.Add((r.Address, Indexed(r, left[(name.Length + 1)..])));
+            if (at.Count == 0) throw new ArgumentException($"no resource matches {left}");
+            if (values.Length > 1) { if (many is not null) throw new ArgumentException("only one setting can have more than one value"); many = (left, at, values); }
+            else fixedOnes.AddRange(at.Select(a => (a.Item1, a.Item2, Value(values[0]))));
+        }
+        Trial Run(string label, IEnumerable<(string, string, object?)> changes) => new(label, Estimator.Run(Fixes.Apply(project, [new("", "", "", "", Risk.Safe, default, [], null, [.. changes])]), config));
+        return many is { } m ? [.. m.Values.Select(v => Run(v, fixedOnes.Concat(m.At.Select(a => (a.Address, a.Path, Value(v))))))] : [Run(string.Join(", ", sets.Select(s => s[(s.IndexOf('=') + 1)..])), fixedOnes)];
+    }
+
+    static object? Value(string s) => s switch { "true" => true, "false" => false, "null" => null, _ when decimal.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) => n, _ => s };
+
+    /// <summary>Lets people write root_block_device.volume_type for the first block of that name.</summary>
+    static string Indexed(Resource r, string path)
+    {
+        string done = "";
+        foreach (var part in path.Split('.')) { if (done != "" && r.Get(done) is List<object?> && !int.TryParse(part, out _)) done += ".0"; done += (done == "" ? "" : ".") + part; }
+        return done;
+    }
+
     // ---- totals by module, service or tag
     public static List<(string Name, Money Total)> Group(Estimate e, string by) => [.. e.Resources.Where(r => r.Lines.Count > 0).GroupBy(r => by switch
     {

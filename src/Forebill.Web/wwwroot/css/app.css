@@ -148,3 +148,4 @@ pre{margin:0;padding:18px;background:var(--stripe);overflow-x:auto;line-height:1
 .panel .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.panel .changes small{color:var(--soft);display:block}
 .versus.three th,.versus.three td{width:25%}.versus.three{min-width:860px}
 .versus.three .less td:nth-child(3){font-weight:400}.versus.three .less td:nth-child(4){font-weight:600}
+.film video{display:block;width:100%;max-width:1040px;height:auto;margin-top:24px;background:var(--desk)}

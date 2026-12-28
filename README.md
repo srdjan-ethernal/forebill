@@ -2,7 +2,7 @@
 
 What infrastructure code costs each month, before you apply it. For AWS, Azure, Google Cloud and Kubernetes.
 
-Try it in the browser: https://srdjan-ethernal.github.io/forebill/
+Try it in the browser: https://srdjan-ethernal.github.io/forebill/ (with a 69-second film)
 
 - **A range, not one number.** What the code fixes is certain. What depends on traffic has a low, expected and high amount, and says where the assumption comes from.
 - **Every price can be checked.** Each line shows quantity, unit price and the SKU of the provider.
@@ -35,6 +35,8 @@ dotnet test tests/Forebill.Tests
 | `fit --budget 1000` | Which are the least risky changes that reach this amount? |
 | `commit` | Which one-year commitments make sense? Only machines that run at the lowest point count |
 | `regions` | What would it cost elsewhere? |
+| `try --set aws_instance.web.instance_type=m7g.large,m7i.large` | What would other values cost? The code stays as it is |
+| `forecast --growth 5` | What will each of the next 12 months cost, and when is the budget passed? |
 | `grow --users 10000` | What happens at 2, 5, 10 and 100 times the traffic? |
 | `limits` | How high can the bill go, and what has no limit? |
 | `calendar` | Which price rises are already known? |
@@ -128,8 +130,8 @@ Google Cloud prices come from [google-cloud-pricing-cost-calculator](https://git
 
 ## Limits
 
-- 124 resource types have prices: 75 AWS, 35 Azure, 11 Google Cloud, 3 Kubernetes. Infracost has more than 1,100. The others are listed as not priced.
-- Google Cloud is basic: machines, disks, GKE nodes, databases and storage of common kinds.
+- 141 resource types have prices: 92 AWS, 35 Azure, 11 Google Cloud, 3 Kubernetes. Infracost has more than 1,100. The others are listed as not priced.
+- Google Cloud is basic: machines, disks, GKE nodes, addresses, NAT, VPN and buckets. Cloud SQL and Cloud Run have no price yet.
 - Machines are priced on demand. No free tier, taxes or credits. Volume tiers are counted per resource, while providers count them per account.
 - No hosted service, no sign-in for teams and no Rego rules.
 - Support dates for database and Kubernetes versions are a list inside the program and need updates.
@@ -137,5 +139,7 @@ Google Cloud prices come from [google-cloud-pricing-cost-calculator](https://git
 ## Layout
 
 `Forebill.Core` has the readers, prices, pricers, savings, analyses and rules. `Forebill.Cli` and `Forebill.Web` (Blazor WebAssembly) show its results.
+
+`docs/video` makes the film: `python make.py say`, then `film`.
 
 For static hosting, publish `Forebill.Web`, serve `wwwroot`, and copy `index.html` to `404.html` so that `/estimate` opens directly.

@@ -1,0 +1,11 @@
+a1|One word changes in the code.
+a2|The cloud bill goes up by 756 dollars a month.
+b1|Most teams find out weeks later, when the bill arrives.
+c1|Forebill reads the code and shows the bill first, before anything is created.
+c2|Some of it is certain. The rest depends on traffic. So you see a low, an expected and a high amount.
+c3|Each price has the product code from the cloud provider, so you can check it.
+d1|It finds cheaper settings, writes them into the code, and prices the code again.
+d2|Set a budget, and a change that breaks it is stopped in the pull request.
+e1|It also looks ahead. This is the bill with ten times the traffic.
+f1|It reads code for AWS, Azure, Google Cloud and Kubernetes. If it has no price for something, it says so.
+g1|Forebill. No account, and your code stays on your computer.

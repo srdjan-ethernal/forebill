@@ -22,6 +22,8 @@ static class Mcp
         Tool("fit_budget", "The least risky changes that bring the code under a monthly budget.", PathInput, ("budget", "number", "US dollars a month", true)),
         Tool("find_price", "List prices with their SKU. Use it before choosing a machine or service instead of remembering a price.", ("text", "string", "Part of a price key, such as m7g.large, az/postgres or gcp/vm/e2", true), ("region", "string", "Such as us-east-1, westeurope or us-central1", true)),
         Tool("compare_regions", "The cost of the same project in other regions.", PathInput),
+        Tool("try_values", "Prices other values for one setting without changing the code. Use it to choose a size.", PathInput, ("set", "string", "Such as aws_instance.web.instance_type=m7g.large,m7i.large", true)),
+        Tool("forecast", "The bill of each of the next 12 months, with known price rises.", PathInput, ("growth", "number", "Growth of the traffic in percent a month", false)),
         Tool("limits", "The highest monthly bill that the code allows, and the parts without a limit.", PathInput),
     ];
 
@@ -66,6 +68,8 @@ static class Mcp
                 "fit_budget" => Fit(Session.Open(S("path"), o), a["budget"]?.GetValue<decimal>() ?? throw new UserError("budget is missing")),
                 "find_price" => PriceBook.ForRegion(S("region")) is { } b ? string.Join("\n", b.All.Where(p => p.Key.Contains(S("text"), StringComparison.OrdinalIgnoreCase)).OrderBy(p => p.Key).Take(40).Select(p => $"{p.Key}: ${p.First} (SKU {p.Sku})").Append($"Published {b.Published}. For each unit: hour, GB-month or request.")) : throw new UserError($"there are no prices for {S("region")}. Shipped regions: {string.Join(", ", PriceBook.ShippedRegions)}"),
                 "compare_regions" => string.Join("\n", Analysis.Regions(Session.Open(S("path"), o).Project, new Config(), Region.All()).Select(r => $"{r.Region}: {Report.Usd(r.Total.Expected)}{(r.Missing > 0 ? $", {r.Missing} resources without a price" : "")}")),
+                "try_values" => Session.Open(S("path"), o) is var t ? $"now: {Report.Usd(t.Estimate.Total.Expected)} a month\n" + string.Join("\n", Analysis.Try(t.Project, t.Config, [S("set")]).Select(x => $"{x.Label}: {Report.Usd(x.Estimate.Total.Expected)} a month{(x.Estimate.NotPriced.Count() > t.Estimate.NotPriced.Count() ? ", but it has no price" : "")}")) : "",
+                "forecast" => Session.Open(S("path"), o) is var m ? string.Join("\n", Analysis.Forecast(m.Project, m.Config, 12, Math.Clamp(a["growth"]?.GetValue<decimal>() ?? 0, 0, 1000)).Select(x => $"{x.First:yyyy-MM}: {Report.Usd(x.Total)}{(x.Events.Count > 0 ? ". " + string.Join("; ", x.Events) : "")}")) : "",
                 "limits" => Limits(Session.Open(S("path"), o)), _ => throw new UserError($"unknown tool {name}"),
             };
         }

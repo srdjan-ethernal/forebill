@@ -29,6 +29,9 @@ const string Help = """
       regions <path>                  the same project in other regions
 
     Look ahead
+      try <path> --set <address>.<setting>=<value>[,<value>...]
+                                      what other values cost, without changing the code
+      forecast <path> [--growth <%>]  the bill of each coming month
       grow <path> [--users <n>]       the bill at 2, 5, 10 and 100 times the traffic
       limits <path>                   the highest bill that the code allows
       calendar <path>                 price rises that are already known
@@ -140,6 +143,25 @@ static async Task<int> Execute(string[] args)
             string text = Table(o.Users is null ? ["traffic", "a month"] : ["traffic", "users", "a month", "per user"], steps.Select(g => o.Users is null ? new[] { $"x{g.Factor}", Report.Usd(g.Total) } : [$"x{g.Factor}", Report.Short(o.Users.Value * g.Factor), Report.Usd(g.Total), (g.PerUser!.Value * Report.Rate).ToString("0.0000", CultureInfo.InvariantCulture) + " " + Report.Currency]));
             foreach (var g in steps) if (g.AtLimit.Count > 0) { text += $"\nAt x{g.Factor} these reach the scaling limit in the code: {string.Join(", ", g.AtLimit)}\n"; break; }
             return Output(text + "\nMachines without a scaling limit stay as they are, even if they could not carry that traffic.\n", o);
+        }
+        case "forecast":
+        {
+            int n = Math.Min(o.Count ?? 12, 60); decimal? budget = o.Budget ?? s.Config.Budgets.Where(b => b.Monthly is not null && b.Match is null && b.Module is null && b.Tag is null).Min(b => b.Monthly);
+            var list = Analysis.Forecast(s.Project, s.Config, n, o.Growth);
+            string text = Table(["month", "a month", "what happens"], list.Select(m => new[] { m.First.ToString("yyyy-MM"), Report.Usd(m.Total), m.Events.Count == 0 ? "" : m.Events[0] + (m.Events.Count > 1 ? $" (and {m.Events.Count - 1} more)" : "") }));
+            text += $"\n{Report.Usd(list.Sum(m => m.Total))} for these {n} months{(o.Growth > 0 ? $", with traffic that grows {o.Growth:0.##}% a month" : ", with the traffic of today. Use --growth <percent> for more")}.\n";
+            if (budget is { } most) text += list.FirstOrDefault(m => m.Total > most) is { } over ? $"The budget of {Report.Usd(most)} is passed in {over.First:yyyy-MM}.\n" : $"The budget of {Report.Usd(most)} is enough for all of them.\n";
+            return Output(text, o);
+        }
+        case "try":
+        {
+            if (o.Sets.Count == 0) throw new UserError("try needs --set <address>.<setting>=<value>[,<value>...]");
+            var trials = Analysis.Try(s.Project, s.Config, o.Sets); decimal now = s.Estimate.Total.Expected; int missing = s.Estimate.NotPriced.Count();
+            string text = Table(["value", "low", "expected", "high", "change"], trials.Select(t => new[] { t.Label, Report.Usd(t.Estimate.Total.Low), Report.Usd(t.Estimate.Total.Expected), Report.Usd(t.Estimate.Total.High), t.Estimate.NotPriced.Count() > missing ? "no price" : Report.Signed(t.Estimate.Total.Expected - now) }).Prepend(["now", Report.Usd(s.Estimate.Total.Low), Report.Usd(now), Report.Usd(s.Estimate.Total.High), ""]));
+            var before = s.Estimate.NotPriced.Select(r => r.Resource.Address).ToHashSet();
+            foreach (var t in trials) if (t.Estimate.NotPriced.FirstOrDefault(r => !before.Contains(r.Resource.Address)) is { } bad) text += $"\n{t.Label}: {bad.Resource.Address} has no price. {bad.Reason}\n";
+            if (trials.All(t => t.Estimate.Total == s.Estimate.Total)) text += "\nNothing changed. Check the name of the setting.\n";
+            return Output(text + "\nThe code was not changed.\n", o);
         }
         case "regions":
         {
