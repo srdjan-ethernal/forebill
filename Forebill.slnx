@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Forebill.Cli/Forebill.Cli.csproj" />
+    <Project Path="src/Forebill.Core/Forebill.Core.csproj" />
+    <Project Path="src/Forebill.Web/Forebill.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Forebill.Tests/Forebill.Tests.csproj" />
+  </Folder>
+</Solution>

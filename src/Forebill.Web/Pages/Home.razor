@@ -1,0 +1,94 @@
+@page "/"
+@inject IJSRuntime JS
+<PageTitle>Forebill: know the cloud bill before you apply</PageTitle>
+<section class="hero">
+    <div class="say">
+        <h1 tabindex="-1">Know the cloud bill before you apply</h1>
+        <p>Forebill reads Terraform code and prices it with AWS list prices. You see what is certain, what depends on traffic, and which line to change to pay less.</p>
+        <p class="go"><a class="btn main" href="estimate">Price your Terraform</a> <span>Free, no account. The code stays in your browser.</span></p>
+        <div class="demo">
+            <p>The example shop, each month</p>
+            <strong>@Report.Usd(_now.Total.Expected)</strong>
+            <p>@Report.Range(_now.Total), depending on usage</p>
+            @if (_saved > 0) { <p class="delta down"><b>@Report.Usd(_saved)</b> less than the original code</p> }
+        </div>
+    </div>
+    <div class="show"><Bill Value="_now" OpenFirst="aws_nat_gateway.main" /></div>
+</section>
+
+<section class="band">
+    <h2>Every saving is a code change with a new price</h2>
+    <p class="lead">Forebill changes the setting, prices the result again and shows the difference. Turn these on to see the bill above move.</p>
+    <div class="switches">
+        @foreach (var f in _offers)
+        {
+            <label class="@(_on.Contains(f.Id) ? "on" : "")">
+                <input type="checkbox" checked="@_on.Contains(f.Id)" @onchange="() => Flip(f)" />
+                <span><b>@f.Title</b><code>@f.Address</code></span>
+                <span class="amount">@Report.Usd(f.Saving.Expected)</span>
+            </label>
+        }
+    </div>
+</section>
+
+<section class="band dark" id="compare">
+    <h2>Forebill and Infracost</h2>
+    <p class="lead">Infracost covers far more. Forebill does less, and does these things without a paid plan. Facts about Infracost come from its public pages, read on 28 December 2026.</p>
+    <div class="scroll">
+        <table class="versus">
+            <thead><tr><th></th><th>Forebill</th><th>Infracost</th></tr></thead>
+            <tbody>
+                <tr><th>Costs that depend on usage</th><td>Low, expected and high, with the reason for each</td><td>One amount from preset usage, <a href="https://www.infracost.io/usage-file">set to about $5 a month for each cost</a></td></tr>
+                <tr><th>Budgets, rules and your own prices</th><td>Free, in a file next to the code</td><td><a href="https://www.infracost.io/pricing">Cloud plan, $1,000 a month</a></td></tr>
+                <tr><th>Fixes</th><td>Written into your files by the command line</td><td>Pull requests with fixes, Cloud plan</td></tr>
+                <tr><th>Account and network</th><td>None needed. Prices ship with the program</td><td><a href="https://www.infracost.io/docs/faq/">Free API key. Prices come from its service or one you host</a></td></tr>
+                <tr class="less"><th>Clouds</th><td>AWS only, @Estimator.SupportedTypes.Count resource types</td><td>AWS, Azure and Google Cloud</td></tr>
+                <tr class="less"><th>Code it reads</th><td>Terraform and OpenTofu</td><td>Also CloudFormation, CDK and others</td></tr>
+                <tr class="less"><th>Integrations</th><td>Command line and a comment you can post</td><td>GitHub, GitLab, Azure DevOps and editors</td></tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="band" id="cli">
+    <h2>The same engine on the command line</h2>
+    <div class="cols">
+        <div>
+            <p>Run it on a folder or on a Terraform plan. It works offline and needs no cloud credentials.</p>
+            <p>Put limits in <code>forebill.hcl</code>. When a change breaks one, the command ends with code 2 and the pipeline stops.</p>
+            <p>If something cannot be priced, it is listed by name with the reason. It is never counted as zero in silence.</p>
+        </div>
+        <div class="stack"><pre><code>forebill estimate ./infra
+forebill diff ./main ./my-branch --format md
+forebill fix ./infra --apply</code></pre>
+        <pre><code>budget {
+  monthly  = 2500
+  increase = 300
+}
+
+deny "no-gpu" {
+  type      = "aws_instance"
+  attribute = "instance_type"
+  matches   = "^(p|g)[0-9]"
+}</code></pre></div>
+    </div>
+</section>
+@code {
+    Estimate _start = default!, _now = default!; List<Fix> _offers = []; readonly HashSet<string> _on = []; Config _config = default!;
+    decimal _saved => _start.Total.Expected - _now.Total.Expected;
+
+    protected override void OnInitialized()
+    {
+        var files = Workbench.Sample();
+        _config = Config.Parse(files[Config.FileName]);
+        _now = _start = Estimator.Run(TerraformLoader.Load(files), _config);
+        _offers = [.. Fixes.Find(_start, _config, files).Take(8)];
+    }
+    protected override async Task OnAfterRenderAsync(bool first) { if (first) await JS.InvokeVoidAsync("forebill.toHash"); }
+
+    void Flip(Fix f)
+    {
+        if (!_on.Remove(f.Id)) { foreach (var o in _offers.Where(o => o.Conflicts(f))) _on.Remove(o.Id); _on.Add(f.Id); }
+        _now = _on.Count == 0 ? _start : Estimator.Run(Fixes.Apply(_start.Project, _offers.Where(o => _on.Contains(o.Id))), _config);
+    }
+}

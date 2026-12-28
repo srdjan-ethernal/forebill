@@ -1,0 +1,80 @@
+<div class="paper">
+    <table class="bill">
+        <thead><tr><th>Resource</th><th class="bar">Certain and possible</th><th class="n">Expected</th></tr></thead>
+        @foreach (var g in Groups)
+        {
+            string key = g.Address;
+            <tbody class="@(_open.Contains(key) ? "open" : "")">
+                <tr class="head">
+                    <td><button type="button" class="row" aria-expanded="@(_open.Contains(key) ? "true" : "false")" @onclick="() => Toggle(key)"><span class="addr">@Breaks(g.Address)</span>@if (g.Items.Count > 1) { <span class="times">× @g.Items.Count</span> }</button></td>
+                    <td class="bar"><RangeBar Value="g.Total" Max="_max" /></td>
+                    <td class="n"><b>@Report.Usd(g.Total.Expected)</b>@if (g.Total.Spread > 0.005m) { <small>@Report.Range(g.Total)</small> }</td>
+                </tr>
+                @if (_open.Contains(key))
+                {
+                    @foreach (var r in g.Same ? g.Items.Take(1) : g.Items)
+                    {
+                        @if (g.Items.Count > 1) { <tr class="sub"><td colspan="3">@(g.Same ? $"Each of {g.Items.Count}" : r.Resource.Address)</td></tr> }
+                        @foreach (var l in r.Lines)
+                        {
+                            <tr class="line">
+                                <td colspan="2">
+                                    <span>@l.Name</span>
+                                    <span class="calc">@Report.Amount(l.Quantity) @l.Unit × @Report.UnitPrice(l.Price.First)@(l.Price.Tiers.Length > 1 ? ", less at volume" : "")</span>
+                                    <span class="basis by-@l.Basis.ToString().ToLowerInvariant()">@Report.BasisName(l.Basis)</span>
+                                    <span class="sku">SKU @l.Price.Sku</span>
+                                    @if (Editable && l.UsageKey is { } uk && UsageLabel(r, uk) is { } def)
+                                    {
+                                        string addr = r.Resource.Address; bool shared = g.Items.Count > 1 && g.Same;
+                                        <label class="usage">@def.Label, @def.Unit a month
+                                            <input type="number" min="0" step="any" inputmode="decimal" placeholder="@Report.Short(def.Value.Expected)" value="@Typed(addr, uk)" @onchange="e => OnUsage.InvokeAsync((shared ? g.Items.Select(i => i.Resource.Address).ToArray() : [addr], uk, Number(e.Value)))" />
+                                        </label>
+                                    }
+                                    @if (l.Note is not null) { <span class="note">@l.Note</span> }
+                                </td>
+                                <td class="n">@Report.Usd(l.Cost.Expected)@if (l.Cost.Spread > 0.005m) { <small>@Report.Range(l.Cost)</small> }</td>
+                            </tr>
+                        }
+                        @foreach (var n in r.Notes) { <tr class="sub"><td colspan="3">@n</td></tr> }
+                    }
+                }
+            </tbody>
+        }
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Estimate Value { get; set; } = default!;
+    [Parameter] public bool Editable { get; set; }
+    [Parameter] public IReadOnlyDictionary<(string, string), decimal>? TypedUsage { get; set; }
+    [Parameter] public EventCallback<(string[] Addresses, string Key, decimal? Value)> OnUsage { get; set; }
+    [Parameter] public string? OpenFirst { get; set; }
+
+    sealed record Group(string Address, List<ResourceCost> Items, Money Total, bool Same);
+    List<Group> Groups = [];
+    readonly HashSet<string> _open = [];
+    decimal _max; bool _opened;
+
+    protected override void OnParametersSet()
+    {
+        Groups = [.. Value.Resources.Where(r => r.Lines.Count > 0).GroupBy(r => r.Resource.Declaration)
+            .Select(g => new Group(g.Key, [.. g], g.Aggregate(default(Money), (a, r) => a + r.Total), g.All(r => r.Lines.Select(l => (l.Name, l.Cost)).SequenceEqual(g.First().Lines.Select(l => (l.Name, l.Cost))))))
+            .OrderByDescending(g => g.Total.Expected)];
+        _max = Groups.Select(g => g.Total.High).DefaultIfEmpty(1).Max();
+        if (!_opened && OpenFirst is not null) { _open.Add(OpenFirst); _opened = true; }
+    }
+
+    // Lets long addresses break after "_" and "." instead of inside a word.
+    static RenderFragment Breaks(string address) => b =>
+    {
+        int from = 0;
+        for (int i = 0; i < address.Length; i++)
+            if (address[i] is '_' or '.') { b.AddContent(0, address[from..(i + 1)]); b.AddMarkupContent(1, "<wbr>"); from = i + 1; }
+        b.AddContent(2, address[from..]);
+    };
+
+    void Toggle(string k) { if (!_open.Remove(k)) _open.Add(k); }
+    string Typed(string a, string k) => TypedUsage is not null && TypedUsage.TryGetValue((a, k), out var v) ? Forebill.Hcl.Evaluator.Text(v) : "";
+    static decimal? Number(object? v) => decimal.TryParse(v as string, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) && d >= 0 ? d : null;
+    static UsageDefault? UsageLabel(ResourceCost r, string key) => UsageDefaults.All.GetValueOrDefault(r.Resource.Type == "aws_alb" ? "aws_lb" : r.Resource.Type)?.GetValueOrDefault(key);
+}

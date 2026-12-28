@@ -1,0 +1,24 @@
+<ul class="fixes">
+    @foreach (var f in Items)
+    {
+        <li>
+            <div class="save"><b>@Report.Usd(f.Saving.Expected)</b><small>a month</small></div>
+            <div>
+                <h3>@f.Title <span class="risk @f.Risk.ToString().ToLowerInvariant()">@RiskName(f.Risk)</span></h3>
+                <p><code>@f.Address</code></p>
+                <p>@f.Why</p>
+                @if (f.Edits.Count > 0)
+                {
+                    <div class="diff">@foreach (var e in f.Edits.OrderBy(e => e.Start)) { <div>@if (e.Old != "") { <del>@e.Old</del> } <ins>@e.New.Trim()</ins> <small>@e.File:@e.Line</small></div> }</div>
+                    <button type="button" class="btn" @onclick="() => OnApply.InvokeAsync(f)">Apply to the code</button>
+                }
+                else { <p class="manual">@f.Manual</p> }
+            </div>
+        </li>
+    }
+</ul>
+@code {
+    [Parameter, EditorRequired] public IEnumerable<Fix> Items { get; set; } = [];
+    [Parameter] public EventCallback<Fix> OnApply { get; set; }
+    static string RiskName(Risk r) => r switch { Risk.Safe => "no downtime", Risk.Check => "check first", _ => "your decision" };
+}

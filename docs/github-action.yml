@@ -1,0 +1,27 @@
+# Copy to .github/workflows/cost.yml in the repository with your Terraform code.
+# It posts the cost of a pull request as a comment, and fails when forebill.hcl blocks it.
+name: Cost
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: new }
+      - uses: actions/checkout@v4
+        with: { path: old, ref: "${{ github.event.pull_request.base.sha }}" }
+      - name: Price the change
+        run: |
+          # Put the forebill program on the PATH first, for example from your own release.
+          code=0
+          forebill diff old/infra new/infra --format md > cost.md || code=$?
+          echo "code=$code" >> "$GITHUB_ENV"
+          if [ "$code" = 1 ]; then exit 1; fi
+      - name: Comment
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file cost.md --edit-last --create-if-none
+      - name: Stop if a rule blocks the change
+        run: exit "$code"

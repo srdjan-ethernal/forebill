@@ -1,0 +1,109 @@
+@page "/estimate"
+@inject Workbench W
+@inject IJSRuntime JS
+@implements IDisposable
+<PageTitle>Estimate - Forebill</PageTitle>
+@{ var e = W.Result; }
+<section class="work">
+    <div class="code">
+        <div class="bar-top">
+            <h1 tabindex="-1">Your Terraform</h1>
+            <label class="btn">Open folder<input id="pick-folder" type="file" webkitdirectory multiple @onchange='() => Pick("pick-folder")' /></label>
+            <label class="btn">Open files<input id="pick-files" type="file" multiple accept=".tf,.tfvars,.hcl,.json" @onchange='() => Pick("pick-files")' /></label>
+            <button type="button" class="btn quiet" @onclick="Sample">Example</button>
+        </div>
+        @if (W.Folders.Count > 1)
+        {
+            <label class="root">Root module
+                <select value="@W.Root" @onchange='x => W.SetRoot((string)x.Value!)'>@foreach (var f in W.Folders) { <option value="@f">@(f == "" ? "(top folder)" : f)</option> }</select>
+            </label>
+        }
+        @if (W.Plan is not null) { <p class="msg">A Terraform plan is open. The bill compares what is deployed now with what the plan would create.</p> }
+        <div class="tabs" role="tablist">@foreach (var f in W.Files.Keys.Order()) { <button type="button" role="tab" aria-selected="@(f == W.Current ? "true" : "false")" @onclick="() => Show(f)">@f</button> }
+            @if (W.Files.Count > 0 && !W.Files.ContainsKey(Path("forebill.hcl"))) { <button type="button" class="add" @onclick="AddConfig">Add rules</button> }
+        </div>
+        @if (W.Current is not null)
+        {
+            <textarea id="editor" aria-label="@W.Current" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" value="@W.Files[W.Current]" @oninput="Typing"></textarea>
+        }
+        <p class="fine">Your code is read inside this browser tab. It is not uploaded or stored.</p>
+        @if (_error is not null) { <p class="msg bad" role="alert">@_error</p> }
+        @if (W.ConfigError is not null) { <p class="msg bad" role="alert">@W.ConfigError</p> }
+        @foreach (var d in W.Diagnostics) { <p class="msg @(d.Severity == Severity.Error ? "bad" : "")">@(d.File is not null && !d.Message.StartsWith(d.File) ? $"{d.File}:{d.Line}: " : "")@d.Message</p> }
+    </div>
+
+    @if (e is not null)
+    {
+        <div class="result">
+            @if (W.Stale) { <p class="msg bad" role="status">The code has an error right now. This bill is for the last version that could be read.</p> }
+            <div class="total">
+                <p>Expected each month</p>
+                <strong>@Report.Usd(e.Total.Expected)</strong>
+                <p>@if (e.Total.Spread > 0.005m) { <text>Between @Report.Usd(e.Total.Low) and @Report.Usd(e.Total.High), depending on traffic and data.</text> } else { <text>This amount does not depend on usage.</text> }</p>
+                <RangeBar Value="e.Total" Max="e.Total.High" />
+                @if (W.Diff is { } d)
+                {
+                    <p class="delta @(d.Delta.Expected > 0 ? "up" : "down")"><b>@Report.Signed(d.Delta.Expected)</b> a month compared with @(W.Plan is null ? "your saved version" : "what is deployed now")</p>
+                    @if (d.Changes.Count > 0) { <ul class="changes">@foreach (var c in d.Changes.Take(12)) { <li><span>@c.Address <small>@c.Kind</small></span><b>@Report.Signed(c.Delta.Expected)</b></li> }</ul> }
+                }
+                <div class="acts">
+                    @if (W.Plan is null) { <button type="button" class="btn" @onclick="() => W.SetBaseline(W.Baseline is null)">@(W.Baseline is null ? "Compare my next edits with this" : "Stop comparing")</button> }
+                    <button type="button" class="btn" @onclick="CopyComment">@(_copied ? "Copied" : "Copy pull request comment")</button>
+                    @if (W.Typed.Count > 0) { <button type="button" class="btn" @onclick='() => JS.InvokeVoidAsync("forebill.save", "forebill.hcl", W.ConfigText()).AsTask()'>Save forebill.hcl</button> }
+                    @if (_applied) { <button type="button" class="btn" @onclick='() => JS.InvokeVoidAsync("forebill.save", W.Current!.Split((char)47)[^1], W.Files[W.Current]).AsTask()'>Save changed file</button> }
+                </div>
+            </div>
+
+            @if (W.Violations.Count > 0) { <h2>Rules</h2> <ul class="rules">@foreach (var v in W.Violations) { <li class="@(v.Blocks ? "bad" : "")"><b>@(v.Blocks ? "Blocked" : "Warning")</b> @if (v.Address is not null) { <code>@v.Address</code> } @v.Message</li> }</ul> }
+            @if (e.NotPriced.Any())
+            {
+                <h2>Not in this total: @e.NotPriced.Count()</h2>
+                <ul class="rules">@foreach (var r in e.NotPriced.Take(40)) { <li><code>@r.Resource.Address</code> @r.Reason</li> }</ul>
+            }
+            <h2>The bill</h2>
+            <Bill Value="e" Editable="true" TypedUsage="W.Typed" OnUsage="SetUsage" />
+            <p class="fine">Select a resource to see each price and to type your own usage. @(e.Resources.Count(r => r.State == State.Free)) resources cost nothing. List prices from AWS, published @e.PricesPublished, without taxes, credits or free tier.</p>
+            @if (W.Fixes.Count > 0) { <h2>Ways to pay less</h2> <FixList Items="W.Fixes" OnApply="Apply" /> }
+        </div>
+    }
+</section>
+@code {
+    string? _error; bool _copied, _applied; CancellationTokenSource? _wait; string? _pending;
+
+    protected override void OnInitialized() { if (W.Result is null) W.OpenSample(); }
+    string Path(string name) => W.Root == "" ? name : W.Root + "/" + name;
+    void Sample() { Flush(); _error = null; _applied = false; W.OpenSample(); }
+    void Show(string f) { Flush(); W.Current = f; }
+    void AddConfig()
+    {
+        Flush(); string p = Path("forebill.hcl"); W.Current = p;
+        W.SetText(p, "budget {\n  monthly = 1000\n}\n\ntags {\n  required = [\"Owner\"]\n  level    = \"warn\"\n}\n");
+    }
+
+    async Task Typing(ChangeEventArgs a)
+    {
+        _wait?.Cancel(); var mine = _wait = new(); _pending = (string)a.Value!;
+        W.Files[W.Current!] = _pending;
+        try { await Task.Delay(350, mine.Token); } catch (TaskCanceledException) { return; }
+        _copied = false; Flush();
+    }
+    void Flush() { _wait?.Cancel(); if (_pending is not null) { _pending = null; W.Run(); } }
+
+    async Task Pick(string id)
+    {
+        Flush(); _error = null;
+        var files = await JS.InvokeAsync<OpenFile[]>("forebill.read", id);
+        if (files.Length == 0) { _error = "No Terraform files were found there. Forebill reads .tf, .tfvars, forebill.hcl and plan files in JSON."; return; }
+        _applied = false; W.Open(files);
+        if (W.Plan is null && W.Folders.Count == 0) _error = "There is no .tf file and no Terraform plan among these files.";
+    }
+    void SetUsage((string[] Addresses, string Key, decimal? Value) u) { foreach (var a in u.Addresses) W.SetUsage(a, u.Key, u.Value); }
+    void Apply(Fix f) { Flush(); W.Apply([f]); _applied = true; }
+    async Task CopyComment()
+    {
+        Flush();
+        _copied = await JS.InvokeAsync<bool>("forebill.copy", Report.Markdown(W.Result!, W.Fixes, W.Violations, W.Diff));
+        if (!_copied) _error = "The browser did not allow copying.";
+    }
+    public void Dispose() => _wait?.Cancel();
+}

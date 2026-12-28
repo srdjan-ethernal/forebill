@@ -1,0 +1,10 @@
+@* Solid: certain. Pale: depends on usage. Tick: expected. *@
+<span class="range" role="img" aria-label="@Report.Range(Value)">
+    <i class="sure" style="width:@Pct(Value.Low)"></i><i class="maybe" style="left:@Pct(Value.Low);width:@Pct(Value.High - Value.Low)"></i>
+    @if (Value.Spread > 0.005m) { <i class="tick" style="left:@Pct(Value.Expected)"></i> }
+</span>
+@code {
+    [Parameter] public Money Value { get; set; }
+    [Parameter] public decimal Max { get; set; } = 1;
+    string Pct(decimal v) => (Max <= 0 ? 0 : Math.Clamp(v / Max * 100, 0, 100)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
+}
