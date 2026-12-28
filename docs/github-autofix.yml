@@ -1,0 +1,26 @@
+# Once a week, open a pull request with cheaper settings that need no downtime.
+# In the repository settings, allow GitHub Actions to create pull requests.
+name: Cheaper settings
+on:
+  schedule: [{ cron: "0 6 * * 1" }]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: srdjan-ethernal/forebill, path: .forebill-src }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet publish .forebill-src/src/Forebill.Cli -c Release -o "$RUNNER_TEMP/forebill" && rm -rf .forebill-src
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          "$RUNNER_TEMP/forebill/forebill" fix infra --apply > "$RUNNER_TEMP/body.txt"
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c forebill/cheaper-settings && git commit -am "Use cheaper settings" && git push --force origin forebill/cheaper-settings
+          gh pr create --title "Cheaper settings" --body-file "$RUNNER_TEMP/body.txt" || true

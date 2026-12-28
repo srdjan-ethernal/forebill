@@ -19,28 +19,51 @@ public static partial class Estimator
     public static ResourceCost Price(Project project, Resource r, Config config)
     {
         var cost = new ResourceCost { Resource = r };
-        if (!r.Type.StartsWith("aws_"))
-        {
-            cost.State = LocalProviders.Any(p => r.Type.StartsWith(p)) || r.Type == "terraform_data" ? State.Free : State.NotPriced;
-            if (cost.State == State.NotPriced) cost.Reason = $"only AWS resources are supported, not {r.Type}";
-            return cost;
-        }
+        if (LocalProviders.Any(p => r.Type.StartsWith(p)) || r.Type == "terraform_data") { cost.State = State.Free; return cost; }
+        if (r.Get("_removed") is true) { cost.State = State.Free; return cost; }
+        void No(string why) { cost.State = State.NotPriced; cost.Reason = why; }
         if (IsFree(r.Type)) { cost.State = State.Free; return cost; }
-        if (!Pricers.TryGetValue(r.Type, out var pricer)) { cost.State = State.NotPriced; cost.Reason = $"{r.Type} is not supported yet"; return cost; }
-        if (PriceBook.ForRegion(r.Region) is not { } book) { cost.State = State.NotPriced; cost.Reason = $"there are no prices for region {r.Region}. Run: forebill prices update {r.Region}"; return cost; }
+        if (PricerOf(r.Type) is not { } pricer) { No($"{r.Type} is not supported yet"); return cost; }
+        if (PriceBook.ForRegion(r.Region) is not { } book) { No($"there are no prices for region {r.Region}. Run: forebill prices update {r.Region}"); return cost; }
         try { pricer(new Context(project, r, config, book, cost)); }
         catch (NotPricedException e) { cost.Lines.Clear(); cost.State = State.NotPriced; cost.Reason = e.Message; }
         catch (OverflowException) { cost.Lines.Clear(); cost.State = State.NotPriced; cost.Reason = "a quantity is out of range"; }
+        if (config.ScheduleOf(r) is { } week and < 168)
+            for (int i = 0; i < cost.Lines.Count; i++)
+                if (cost.Lines[i] is { Unit: "hours" or "vCore-hours" } l && Stops.Any(p => l.Price.Key.Contains(p, StringComparison.Ordinal)))
+                {
+                    var q = l.Quantity * (week / 168); var p = l.Price;
+                    cost.Lines[i] = l with { Name = $"{l.Name}, on {week:0.#} hours a week", Quantity = q, Cost = new(p.Cost(q.Low), p.Cost(q.Expected), p.Cost(q.High)) };
+                }
         if (cost.State == State.Priced && cost.Lines.Count == 0) cost.State = State.Free;
         return cost;
     }
 
+    /// <summary>What stops costing money when it is switched off.</summary>
+    static readonly string[] Stops = ["ec2/linux/", "ec2/windows/", "az/vm/", "gcp/vm/", "gcp/windows/", "/single/db.", "/multi/db.", "docdb/db.", "neptune/db.", "sagemaker/", "az/postgres/", "az/mysql/", "redshift/ra3", "redshift/dc2"];
+    /// <summary>These cost money but start like something free, so they must not pass as free.</summary>
+    static readonly HashSet<string> Costs =
+    [
+        "aws_msk_serverless_cluster", "aws_msk_connector", "aws_msk_replicator", "aws_dms_replication_config", "aws_batch_compute_environment", "aws_cognito_user_pool", "aws_codepipeline", "aws_athena_capacity_reservation", "aws_glue_dev_endpoint", "aws_glue_ml_transform", "aws_glue_registry", "aws_ec2_transit_gateway_peering_attachment", "aws_ec2_transit_gateway_connect", "aws_cloudfront_vpc_origin", "aws_ses_domain_dkim", "aws_default_vpc_endpoint", "aws_redshift_usage_limit", "aws_backup_logically_air_gapped_vault", "aws_docdb_global_cluster", "aws_api_gateway_vpc_link",
+        "azurerm_managed_redis", "azurerm_managed_lustre_file_system", "azurerm_managed_devops_pool", "azurerm_virtual_network_gateway_connection", "azurerm_virtual_network_peering", "azurerm_key_vault_managed_hardware_security_module", "azurerm_eventhub_cluster", "azurerm_route_server", "azurerm_app_service_environment_v3", "azurerm_network_function_azure_traffic_collector", "azurerm_network_connection_monitor", "azurerm_network_ddos_protection_plan", "azurerm_network_packet_capture", "azurerm_managed_application",
+        "google_compute_router_nat_address", "google_compute_network_firewall_policy_with_rules", "google_compute_interconnect_attachment", "google_iam_workforce_pool",
+    ];
+
     static readonly string[] LocalProviders = ["random_", "null_", "tls_", "time_", "local_", "template_", "archive_"];
 
-    static bool IsFree(string type) => Free.Contains(type) || FreePrefixes.Any(p => type.StartsWith(p, StringComparison.Ordinal));
+    static Action<Context>? PricerOf(string type) => Pricers.GetValueOrDefault(type) ?? MoreAws.GetValueOrDefault(type) ?? Azure.GetValueOrDefault(type) ?? Google.GetValueOrDefault(type) ?? Kubernetes.GetValueOrDefault(type);
+    static IReadOnlyDictionary<string, IReadOnlyList<string>>? _supported;
+    /// <summary>Resource types that have a price, by cloud.</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<string>> Supported => _supported ??= new Dictionary<string, IReadOnlyList<string>>
+    {
+        ["AWS"] = [.. Pricers.Keys.Concat(MoreAws.Keys).Order()], ["Azure"] = [.. Azure.Keys.Order()], ["Google Cloud"] = [.. Google.Keys.Order()], ["Kubernetes"] = [.. Kubernetes.Keys.Order()],
+    };
+    public static bool IsKnownFree(string type) => IsFree(type);
+
+    static bool IsFree(string type) => PricerOf(type) is null && !Costs.Contains(type) && (Free.Contains(type) || AzureFree.Any(p => type.StartsWith(p, StringComparison.Ordinal)) || GoogleFree.Any(p => type.StartsWith(p, StringComparison.Ordinal)) || type.StartsWith("k8s_") || FreePrefixes.Any(p => type.StartsWith(p, StringComparison.Ordinal)));
     static readonly string[] FreePrefixes =
     [
-        "aws_iam_", "aws_security_group", "aws_vpc_security_group_", "aws_route_table", "aws_network_acl", "aws_s3_bucket_", "aws_lb_listener", "aws_lb_target_group",
+        "aws_iam_", "aws_api_gateway_", "aws_apigatewayv2_", "aws_wafv2_", "aws_networkfirewall_", "aws_ec2_transit_gateway_", "aws_ec2_client_vpn_", "aws_cloudfront_", "aws_docdb_", "aws_neptune_", "aws_redshift_", "aws_redshiftserverless_", "aws_msk_", "aws_mq_", "aws_glue_", "aws_dms_", "aws_backup_", "aws_config_", "aws_athena_", "aws_opensearchserverless_", "aws_sagemaker_endpoint", "aws_customer_gateway", "aws_vpn_gateway", "aws_ses", "aws_cognito_", "aws_codepipeline", "aws_batch_", "aws_sns_", "aws_security_group", "aws_vpc_security_group_", "aws_route_table", "aws_network_acl", "aws_s3_bucket_", "aws_lb_listener", "aws_lb_target_group",
         "aws_alb_listener", "aws_alb_target_group", "aws_acm_", "aws_autoscaling_policy", "aws_autoscaling_attachment", "aws_appautoscaling_", "aws_lambda_permission", "aws_ecr_repository_policy", "aws_ecr_lifecycle_policy",
         "aws_vpc_endpoint_", "aws_cloudwatch_event_", "aws_db_parameter", "aws_db_subnet", "aws_db_option", "aws_rds_cluster_parameter", "aws_elasticache_parameter", "aws_elasticache_subnet", "aws_vpc_dhcp", "aws_default_",
     ];
@@ -93,16 +116,16 @@ sealed class Context(Project project, Resource r, Config config, PriceBook book,
     public (Quantity Value, Basis Basis) Usage(string key)
     {
         if (config.UsageOf(r, key) is { } given) return (given, Basis.Given);
-        string type = r.Type == "aws_alb" ? "aws_lb" : r.Type;
-        return (UsageDefaults.All[type][key].Value, Basis.Assumed);
+        return ((UsageDefaults.For(r.Type, key) ?? throw new InvalidOperationException($"{r.Type} has no usage key {key}")).Value, Basis.Assumed);
     }
 
     public void Add(string name, string unit, Quantity q, string priceKey, Basis basis = Basis.Code, string? usageKey = null, string? note = null)
     {
-        var price = book.Find(priceKey) ?? throw new NotPricedException($"there is no price for {priceKey} in {r.Region}");
+        if (q.High == 0) return;
+        var price = book.Find(priceKey) ?? (config.PriceFor(priceKey)?.Amount is { } own ? new Price(priceKey, "forebill.hcl", [new(0, own)]) : null) ?? throw new NotPricedException($"there is no price for {priceKey} in {r.Region}");
         if (config.PriceFor(priceKey) is { } rule)
             price = price with { Tiers = rule.Amount is { } fixedPrice ? [new(0, fixedPrice)] : [.. price.Tiers.Select(t => t with { Price = t.Price * (1 - rule.PercentOff!.Value / 100) })] };
-        if (q.High == 0) return;
+        else if (config.CreditFor(r.Region) is { } off and > 0) price = price with { Tiers = [.. price.Tiers.Select(t => t with { Price = t.Price * (1 - off / 100) })] };
         cost.Lines.Add(new(name, unit, q, price, new(price.Cost(q.Low), price.Cost(q.Expected), price.Cost(q.High)), basis, usageKey, note));
     }
     public void AddUsage(string name, string unit, string usageKey, string priceKey, decimal scale = 1, string? note = null)

@@ -44,6 +44,16 @@ resource "aws_lb" "web" {
   tags               = local.tags
 }
 
+resource "aws_lb_listener" "web" {
+  load_balancer_arn = aws_lb.web.arn
+  port              = 443
+  protocol          = "HTTPS"
+
+  default_action {
+    type = "fixed-response"
+  }
+}
+
 resource "aws_eip" "nat" {
   count = length(local.zones)
 }

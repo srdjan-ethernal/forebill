@@ -1,45 +1,83 @@
 # Forebill
 
-The monthly cost of Terraform code, before you apply it. AWS only for now.
+What infrastructure code costs each month, before you apply it. For AWS, Azure, Google Cloud and Kubernetes.
 
 Try it in the browser: https://srdjan-ethernal.github.io/forebill/
 
 - **A range, not one number.** What the code fixes is certain. What depends on traffic has a low, expected and high amount, and says where the assumption comes from.
-- **Every price can be checked.** Each line shows quantity, unit price and the AWS SKU.
-- **Fixes change the code.** The changed code is priced again, so the saving is calculated and not a rule of thumb.
-- **Rules are free.** Budgets, required tags, allowed regions, forbidden sizes and your own prices live in `forebill.hcl`.
+- **Every price can be checked.** Each line shows quantity, unit price and the SKU of the provider.
+- **Savings change the code.** 26 kinds of savings. The changed code is priced again, so the saving is calculated and not a rule of thumb.
+- **It looks ahead.** The bill with more traffic, the highest bill the code allows, known price rises, and the changes that reach a budget.
+- **Rules are free.** Budgets, tags, sizes, regions, schedules and your own prices live in `forebill.hcl`.
 - **Nothing is left out in silence.** A resource without a price is listed with the reason.
-- **Local.** The command line works offline. The web version runs inside the browser and uploads nothing.
+- **Local.** No account. Prices ship with the program. The web version runs inside the browser and uploads nothing.
 
 ## Run it
 
+Needs the .NET 10 SDK.
+
 ```
-dotnet run --project src/Forebill.Cli -- estimate samples/shop --details
-dotnet run --project src/Forebill.Cli -- diff samples/shop-before samples/shop
-dotnet run --project src/Forebill.Cli -- fix samples/shop
+dotnet publish src/Forebill.Cli -c Release -o out
+out/forebill estimate samples/shop --details
+out/forebill diff samples/shop --since HEAD~1
+out/forebill fix samples/shop
 dotnet run --project src/Forebill.Web          # http://localhost:5420
-dotnet test
+dotnet test tests/Forebill.Tests
 ```
 
-It reads `.tf` files directly. For remote modules, or values known only to Terraform, give it a plan:
+| Command | What it answers |
+|---|---|
+| `estimate`, `top` | What does it cost, and what costs most? Group with `--by module`, `service`, `region`, `file` or `tag:Team` |
+| `diff` | What does this change do to the bill? Two folders, a plan, or `--since <commit>` |
+| `history` | Which commit made it more expensive? |
+| `dashboard` | One web page for all projects under a folder |
+| `fix --apply` | Cheaper settings, written into the code |
+| `fit --budget 1000` | Which are the least risky changes that reach this amount? |
+| `commit` | Which one-year commitments make sense? Only machines that run at the lowest point count |
+| `regions` | What would it cost elsewhere? |
+| `grow --users 10000` | What happens at 2, 5, 10 and 100 times the traffic? |
+| `limits` | How high can the bill go, and what has no limit? |
+| `calendar` | Which price rises are already known? |
+| `learn --bill bill.csv` | What does a real AWS (CUR) or FOCUS bill say about usage and discounts? |
+| `init`, `checks`, `supported`, `doctor` | Setup and help |
 
-```
-terraform plan -out plan.out
-terraform show -json plan.out > plan.json
-forebill diff plan.json
-```
+Formats: text, Markdown, JSON, HTML, CSV, JUnit, SARIF, Slack, and `targets` for `terraform plan -target`. Any currency of the European Central Bank with `--currency EUR`.
 
-Exit codes: 0 fine, 1 the input could not be read, 2 a rule blocks the change. `docs/github-action.yml` is an untested example for pull requests.
+Exit codes: 0 fine, 1 the input could not be read, 2 a rule blocks the change.
+
+## What it reads
+
+| Source | How |
+|---|---|
+| Terraform, OpenTofu | The folder, a plan (`terraform show -json plan.out > plan.json`) or a state file |
+| Public modules | `forebill modules fetch <folder>`, or run `terraform init` first |
+| Terragrunt | The folder with `terragrunt.hcl` |
+| CloudFormation, SAM | The template |
+| CDK | `cdk synth`, then the `cdk.out` folder |
+| ARM, Bicep | The template. For Bicep run `bicep build` first |
+| Pulumi | `pulumi preview --json > preview.json` |
+| Kubernetes | Manifests. For Helm run `helm template` first. The cost is the share of a node, set in `forebill.hcl` |
+
+## Where you work
+
+- **Pull requests.** `forebill comment` writes one comment and keeps it current on GitHub, GitLab, Bitbucket and Azure DevOps. See `docs/github-action.yml` and `docs/other-pipelines.md`. `docs/github-autofix.yml` opens a weekly pull request with safe savings.
+- **Slack and Teams.** `forebill notify`.
+- **AI assistants.** `forebill mcp` is an MCP server. In Claude Code: `claude mcp add forebill -- forebill mcp`. This repository is also a Claude Code plugin with a skill.
+- **Editors.** `forebill lsp` is a language server: the cost above each resource, details on hover, and savings as quick fixes. A small VS Code extension is in `editors/vscode`.
+
+Tested on this machine: the command line, the website, the MCP server and the language server. Not run yet on the real services: the GitHub action, the other pipelines, the container image, the release workflow and the VS Code extension.
 
 ## forebill.hcl
+
+`forebill init <folder>` writes a first version.
 
 ```hcl
 usage "aws_nat_gateway.main" {      # an address, or a type such as "aws_nat_gateway"
   data_gb = [200, 400, 900]         # low, expected, high. One number means you know it.
 }
 
-price "ec2/linux/*" { percent_off = 20 }     # keys: forebill prices find ec2/linux/m5
-price "nat/hours"   { amount = 0.03 }
+price "nat/hours" { amount = 0.03 }          # keys: forebill prices find nat/
+discount "aws"    { percent_off = 12 }
 
 budget {
   monthly          = 2500
@@ -47,35 +85,57 @@ budget {
   increase_percent = 20
   compare          = "high"         # or "expected", which is the default
 }
+budget "search team" {              # a part of the project: match, module or tag
+  tag     = "Team=search"
+  monthly = 400
+}
 
 tags {
   required = ["Owner"]
+  values   = { Environment = ["dev", "test", "production"] }
   level    = "warn"                 # or "block", which is the default
 }
 
-deny "no-gpu" {
+deny "no-gpu" {                     # allow works the other way round
   type      = "aws_instance"
   attribute = "instance_type"
   matches   = "^(p|g)[0-9]"
 }
 
+check "gp3" { level = "block" }     # names: forebill checks
+
+ignore "aws_instance.legacy" {
+  rule   = "arm"
+  reason = "No ARM build of this program"
+  until  = "2027-06-30"
+}
+
+schedule "aws_instance.dev" { hours_per_week = 50 }
+
+kubernetes { node_type = "m6i.large" }
+
 allowed_regions = ["eu-central-1"]
+currency        = "EUR"             # for reports. Amounts in this file stay in USD
 ```
 
-Usage keys and their default assumptions are in `src/Forebill.Core/Estimation/Usage.cs`. They are assumptions, not measurements.
+Usage keys and their default assumptions are in `src/Forebill.Core/Estimation/Usage.cs`. They are assumptions, not measurements. Use `--untrusted` for code from strangers: it ignores the `forebill.hcl` in that folder.
 
 ## Prices
 
-Books for us-east-1, us-west-2, eu-west-1 and eu-central-1 ship with the program. `forebill prices update <region>` builds a fresh one from the public AWS price list. It needs no AWS account.
+Inside the program: AWS us-east-1, us-east-2, us-west-2, eu-west-1, eu-central-1, eu-north-1. Azure eastus, westeurope, northeurope. Google Cloud us-central1, us-east1, europe-west1, europe-west3. `forebill prices update <region>` builds any other region from public lists, without a cloud account.
+
+Google Cloud prices come from [google-cloud-pricing-cost-calculator](https://github.com/Cyclenerd/google-cloud-pricing-cost-calculator) by Nils Knieling, Apache License 2.0. See `NOTICE`.
 
 ## Limits
 
-- Linux and Windows on demand, shared tenancy. No Spot, Savings Plans or Reserved Instances; use `price` for your discount.
-- No free tier, taxes or credits. Volume tiers are counted per resource, while AWS counts them per account.
-- Not priced yet: Aurora I/O-Optimized, RDS for Oracle and SQL Server, MSK, Redshift, CloudFront and others. They are listed as not priced.
+- 124 resource types have prices: 75 AWS, 35 Azure, 11 Google Cloud, 3 Kubernetes. Infracost has more than 1,100. The others are listed as not priced.
+- Google Cloud is basic: machines, disks, GKE nodes, databases and storage of common kinds.
+- Machines are priced on demand. No free tier, taxes or credits. Volume tiers are counted per resource, while providers count them per account.
+- No hosted service, no sign-in for teams and no Rego rules.
+- Support dates for database and Kubernetes versions are a list inside the program and need updates.
 
 ## Layout
 
-`Forebill.Core` has the HCL reader, the loaders, prices, pricers, fixes and rules. `Forebill.Cli` and `Forebill.Web` (Blazor WebAssembly) only show its results.
+`Forebill.Core` has the readers, prices, pricers, savings, analyses and rules. `Forebill.Cli` and `Forebill.Web` (Blazor WebAssembly) show its results.
 
 For static hosting, publish `Forebill.Web`, serve `wwwroot`, and copy `index.html` to `404.html` so that `/estimate` opens directly.

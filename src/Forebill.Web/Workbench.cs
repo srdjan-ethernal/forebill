@@ -27,29 +27,44 @@ public sealed class Workbench
     public bool Stale { get; private set; }
     public List<Diagnostic> Diagnostics { get; private set; } = [];
 
-    public static Dictionary<string, string> Sample()
-    {
-        string Read(string n) { using var r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("shop/" + n)!); return r.ReadToEnd().Replace("\r\n", "\n"); }
-        return new() { ["main.tf"] = Read("main.tf"), [Config.FileName] = Read(Config.FileName) };
-    }
+    public static readonly (string Id, string Name)[] Samples = [("shop", "Shop on AWS"), ("azure", "Azure"), ("google", "Google Cloud"), ("cloudformation", "CloudFormation"), ("kubernetes", "Kubernetes")];
+    static readonly Dictionary<string, string> SampleRegion = new() { ["cloudformation"] = "eu-central-1", ["kubernetes"] = "eu-central-1" };
 
-    public void OpenSample() { Reset(); Files = Sample(); Current = "main.tf"; Run(); }
+    public static Dictionary<string, string> Sample(string id = "shop")
+    {
+        var all = Assembly.GetExecutingAssembly().GetManifestResourceNames().Where(n => n.StartsWith(id + "/")).ToDictionary(n => n[(id.Length + 1)..], n => { using var r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(n)!); return r.ReadToEnd().Replace("\r\n", "\n"); });
+        if (SampleRegion.TryGetValue(id, out var region)) all[Config.FileName] = $"default_region = \"{region}\"\n";
+        return all;
+    }
+    static bool IsPlan(string path, string text) => path.EndsWith(".tfstate") || path.EndsWith(".json") && (PlanLoader.LooksLikePlan(text) || text.Contains("\"urn:pulumi:"));
+
+    public void OpenSample(string id = "shop") { Reset(); Files = Sample(id); Current = Files.Keys.First(k => k != Config.FileName); Run(); }
 
     public void Open(IReadOnlyList<OpenFile> files)
     {
         Reset();
-        if (files.FirstOrDefault(f => f.Path.EndsWith(".json") && PlanLoader.LooksLikePlan(f.Text)) is { } plan) Plan = plan.Text;
-        foreach (var f in files) if (!f.Path.EndsWith(".json")) Files[f.Path] = f.Text;
+        if (!files.Any(f => IsCode(f.Path)) && files.FirstOrDefault(f => IsPlan(f.Path, f.Text)) is { } plan) (Plan, PlanName) = (plan.Text, plan.Path);
+        foreach (var f in files) if (!IsPlan(f.Path, f.Text) && (IsCode(f.Path) || f.Path.EndsWith(".tfvars") || f.Path.EndsWith(".hcl") || f.Path.EndsWith("modules.json") || Source.IsCode(f.Text, f.Path))) Files[f.Path] = f.Text;
         var folders = Folders;
         Root = folders.Contains("") ? "" : folders.OrderBy(f => f.Count(c => c == '/')).ThenBy(f => f.Contains("module")).FirstOrDefault() ?? "";
-        Current = Files.Keys.Where(k => k.EndsWith(".tf")).OrderBy(k => FolderOf(k) != Root).ThenBy(k => !k.EndsWith("main.tf")).FirstOrDefault() ?? Files.Keys.FirstOrDefault();
+        Current = Files.Keys.Where(k => IsCode(k) || Folders.Count == 0 && !k.EndsWith(".hcl")).OrderBy(k => FolderOf(k) != Root).ThenBy(k => !k.EndsWith("main.tf")).FirstOrDefault() ?? Files.Keys.FirstOrDefault();
         Run();
     }
+
+    static bool IsCode(string path) => (path.EndsWith(".tf") || path.EndsWith(".tofu") || path.EndsWith("terragrunt.hcl")) && !path.StartsWith(".terraform/") && !path.StartsWith(".forebill/");
+    public string PlanName { get; private set; } = "";
+    public string Currency { get; private set; } = "";
+    public void SetCurrency(string code) { Currency = code; Run(); }
+    public Config Settings => _config;
+    public Dictionary<string, string>? View => Plan is null ? _view : null;
+    public List<(string Address, string Text)> Advice { get; private set; } = [];
+    /// <summary>Changes with every new result, so that panels know when to work again.</summary>
+    public int Version { get; private set; }
 
     void Reset() { Files = []; Plan = null; Root = ""; Current = null; Typed.Clear(); Baseline = null; Result = null; }
 
     static string FolderOf(string path) => path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
-    public List<string> Folders => [.. Files.Keys.Where(k => k.EndsWith(".tf")).Select(FolderOf).Distinct().Order()];
+    public List<string> Folders => [.. Files.Keys.Where(IsCode).Select(FolderOf).Distinct().Order()];
     public void SetRoot(string root) { Root = root; Baseline = null; Run(); }
     public void SetText(string path, string text) { Files[path] = text; Run(); }
     public void SetUsage(string address, string key, decimal? value) { if (value is { } v) Typed[(address, key)] = v; else Typed.Remove((address, key)); Run(); }
@@ -85,16 +100,18 @@ public sealed class Workbench
             u[key] = value;
         }
         string region = _config.DefaultRegion ?? "us-east-1";
-        var project = Plan is not null ? PlanLoader.Load(Plan, region) : TerraformLoader.Load(_view, region);
+        if (Currency != "" && Currency != _config.Currency) { _config.Currency = Currency; _config.Rate = null; }
+        try { Report.Use(_config); } catch (ArgumentException e) { ConfigError = e.Message; _config.Currency = "USD"; Report.Use(_config); }
+        var project = Source.Load(Plan is not null ? new Dictionary<string, string> { [PlanName.Split('/')[^1]] = Plan } : _view, region);
         Diagnostics = project.Diagnostics;
         Stale = Result is not null && Diagnostics.Any(d => d.Severity == Severity.Error && d.File is not null && d.File != Config.FileName && project.Resources.Count < Result.Resources.Count);
         // Fixes point at positions in the text, so they are not offered for text that changed since.
         if (Stale) { Fixes = []; return; }
         Result = Estimator.Run(project, _config);
         Fixes = Estimation.Fixes.Find(Result, _config, Plan is null ? _view : null);
-        var before = Plan is not null ? Estimator.Run(project.Before!, _config) : Baseline;
+        var before = Plan is not null ? project.Before is null ? null : Estimator.Run(project.Before, _config) : Baseline;
         Diff = before is null ? null : Comparison.Of(before, Result);
-        Violations = Policy.Check(Result, _config, Diff);
+        Violations = Policy.Check(Result, _config, Diff, Fixes); Advice = Estimation.Fixes.Advice(project, _config); Version++;
     }
 
     public void Apply(IReadOnlyList<Fix> fixes)

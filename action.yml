@@ -1,0 +1,34 @@
+name: Forebill
+description: The monthly cost of an infrastructure change, as a comment in the pull request
+inputs:
+  path:
+    description: Folder with the infrastructure code
+    default: .
+  comment:
+    description: Write the result into the pull request
+    default: "true"
+  tag:
+    description: Use a different tag for each project to keep separate comments
+    default: default
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@v4
+      with: { dotnet-version: 10.0.x }
+    - name: Build Forebill
+      shell: bash
+      run: dotnet publish "$GITHUB_ACTION_PATH/src/Forebill.Cli" -c Release -o "$RUNNER_TEMP/forebill"
+    - name: Price the change
+      shell: bash
+      env:
+        FOLDER: ${{ inputs.path }}
+        COMMENT: ${{ inputs.comment }}
+        TAG: ${{ inputs.tag }}
+        BASE: ${{ github.event.pull_request.base.sha }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        since=()
+        if [ -n "$BASE" ]; then git -C "$FOLDER" fetch --depth=1 origin "$BASE"; since=(--since "$BASE"); fi
+        if [ "$COMMENT" = true ] && [ -n "$BASE" ]; then code=0; "$RUNNER_TEMP/forebill/forebill" comment "$FOLDER" "${since[@]}" --tag "$TAG" || code=$?; fi
+        "$RUNNER_TEMP/forebill/forebill" estimate "$FOLDER" "${since[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+        exit "${PIPESTATUS[0]}"

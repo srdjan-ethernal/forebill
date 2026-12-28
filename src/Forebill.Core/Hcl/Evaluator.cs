@@ -7,6 +7,8 @@ namespace Forebill.Hcl;
 public sealed class Scope
 {
     public string ModulePath { get; init; } = "";
+    /// <summary>The AWS region, for data sources that only repeat it.</summary>
+    public string Region { get; set; } = "";
     public Dictionary<string, object?> Variables { get; } = [];
     public Dictionary<string, Expr> Locals { get; } = [];
     public Dictionary<string, Block> Resources { get; } = [];
@@ -141,6 +143,10 @@ public static class Evaluator
                     return Walk(Eval(output, child, Frame.Empty), t.Steps, i + 1, s, f);
                 return new Unknown($"module.{first} is known only after apply");
             }
+            // Zones are named after the region, so a module that counts them can be read without the cloud.
+            case "data" when first == "aws_availability_zones" && s.Region != "" && t.Steps.Count > 2: return Walk(new Dictionary<string, object?> { ["names"] = new List<object?> { s.Region + "a", s.Region + "b", s.Region + "c" } }, t.Steps, 2, s, f);
+            case "data" when first == "aws_region" && s.Region != "" && t.Steps.Count > 2: return Walk(new Dictionary<string, object?> { ["name"] = s.Region, ["id"] = s.Region, ["region"] = s.Region }, t.Steps, 2, s, f);
+            case "data" when first == "aws_partition" && t.Steps.Count > 2: return Walk(new Dictionary<string, object?> { ["partition"] = "aws", ["dns_suffix"] = "amazonaws.com", ["id"] = "aws" }, t.Steps, 2, s, f);
             case "data": return new Unknown($"data.{first} is read from the cloud");
             case "terraform": return "default";
             case "path": return ".";

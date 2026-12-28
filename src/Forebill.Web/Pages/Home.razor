@@ -4,8 +4,8 @@
 <section class="hero">
     <div class="say">
         <h1 tabindex="-1">Know the cloud bill before you apply</h1>
-        <p>Forebill reads Terraform code and prices it with AWS list prices. You see what is certain, what depends on traffic, and which line to change to pay less.</p>
-        <p class="go"><a class="btn main" href="estimate">Price your Terraform</a> <span>Free, no account. The code stays in your browser.</span></p>
+        <p>Forebill reads infrastructure code for AWS, Azure, Google Cloud and Kubernetes and prices it with list prices. You see what is certain, what depends on traffic, and which line to change to pay less.</p>
+        <p class="go"><a class="btn main" href="estimate">Price your code</a> <span>Free, no account. The code stays in your browser.</span></p>
         <div class="demo">
             <p>The example shop, each month</p>
             <strong>@Report.Usd(_now.Total.Expected)</strong>
@@ -31,20 +31,34 @@
     </div>
 </section>
 
+<section class="band">
+    <h2>It also looks ahead</h2>
+    <div class="cols">
+        <div><h3>More traffic</h3><p>The bill at 2, 5, 10 and 100 times the traffic, the cost for each user, and which scaling limit you reach first.</p></div>
+        <div><h3>A budget to meet</h3><p>Name an amount. Forebill picks the least risky changes that reach it, and says so when they do not.</p></div>
+        <div><h3>The highest bill</h3><p>What the limits in the code allow at most, and which parts have no limit at all.</p></div>
+        <div><h3>Price rises</h3><p>The date and the amount when a database or Kubernetes version leaves standard support.</p></div>
+        <div><h3>Commitments</h3><p>One-year commitments only for machines that run even at the lowest point, with the month they pay back.</p></div>
+        <div><h3>History</h3><p>The command line prices every commit in git, so you see which change made the bill grow.</p></div>
+    </div>
+</section>
+
 <section class="band dark" id="compare">
-    <h2>Forebill and Infracost</h2>
-    <p class="lead">Infracost covers far more. Forebill does less, and does these things without a paid plan. Facts about Infracost come from its public pages, read on 28 December 2026.</p>
+    <h2>Forebill, C3X and Infracost</h2>
+    <p class="lead">Infracost covers far more resources and has a hosted service with support. C3X is open source and also works without an account. Facts come from their public pages, read on 28 December 2026. "Not found" means those pages do not mention it.</p>
     <div class="scroll">
-        <table class="versus">
-            <thead><tr><th></th><th>Forebill</th><th>Infracost</th></tr></thead>
+        <table class="versus three">
+            <thead><tr><th></th><th>Forebill</th><th><a href="https://github.com/c3xdev/c3x">C3X</a></th><th>Infracost</th></tr></thead>
             <tbody>
-                <tr><th>Costs that depend on usage</th><td>Low, expected and high, with the reason for each</td><td>One amount from preset usage, <a href="https://www.infracost.io/usage-file">set to about $5 a month for each cost</a></td></tr>
-                <tr><th>Budgets, rules and your own prices</th><td>Free, in a file next to the code</td><td><a href="https://www.infracost.io/pricing">Cloud plan, $1,000 a month</a></td></tr>
-                <tr><th>Fixes</th><td>Written into your files by the command line</td><td>Pull requests with fixes, Cloud plan</td></tr>
-                <tr><th>Account and network</th><td>None needed. Prices ship with the program</td><td><a href="https://www.infracost.io/docs/faq/">Free API key. Prices come from its service or one you host</a></td></tr>
-                <tr class="less"><th>Clouds</th><td>AWS only, @Estimator.SupportedTypes.Count resource types</td><td>AWS, Azure and Google Cloud</td></tr>
-                <tr class="less"><th>Code it reads</th><td>Terraform and OpenTofu</td><td>Also CloudFormation, CDK and others</td></tr>
-                <tr class="less"><th>Integrations</th><td>Command line and a comment you can post</td><td>GitHub, GitLab, Azure DevOps and editors</td></tr>
+                <tr><th>Costs that depend on usage</th><td>Low, expected and high, with the reason for each</td><td>A usage file, uncertain values are marked</td><td>One amount from preset usage, <a href="https://www.infracost.io/usage-file">set to about $5 a month for each cost</a></td></tr>
+                <tr><th>More traffic, highest bill, fit a budget, known price rises</th><td>Yes</td><td>Not found</td><td>Not found</td></tr>
+                <tr><th>Savings</th><td>@Fixes.Catalog.Count kinds, priced again and written into the code. Free</td><td>Recommendations. Free</td><td>More than 70 policies and pull requests with fixes, on paid plans</td></tr>
+                <tr><th>Budgets and rules</th><td>Free, in a file next to the code</td><td>Free, also in Rego</td><td><a href="https://www.infracost.io/pricing">Cloud plan, $1,000 a month</a></td></tr>
+                <tr><th>Account and network</th><td>None needed. Prices ship with the program</td><td>None needed</td><td><a href="https://www.infracost.io/docs/faq/">Free API key. Prices come from its service or one you host</a></td></tr>
+                <tr class="less"><th>Resource types with a price</th><td>@Count, mostly AWS. Google Cloud is basic</td><td>AWS, Azure and Google Cloud</td><td>More than 1,100</td></tr>
+                <tr class="less"><th>Code it reads</th><td>Terraform, OpenTofu, Terragrunt, CloudFormation, CDK, SAM, ARM, Pulumi, Kubernetes</td><td>Terraform, OpenTofu, Terragrunt, CloudFormation</td><td>Terraform, Terragrunt, CloudFormation, CDK, ARM, Bicep, Kubernetes</td></tr>
+                <tr class="less"><th>Regions with prices inside</th><td>@Forebill.Pricing.PriceBook.ShippedRegions.Count, others with one command</td><td>From its price service</td><td>All</td></tr>
+                <tr class="less"><th>Hosted dashboard, sign-in for teams, support</th><td>No. A dashboard file you make yourself</td><td>Not found</td><td>Yes</td></tr>
             </tbody>
         </table>
     </div>
@@ -54,13 +68,17 @@
     <h2>The same engine on the command line</h2>
     <div class="cols">
         <div>
-            <p>Run it on a folder or on a Terraform plan. It works offline and needs no cloud credentials.</p>
+            <p>Run it on a folder, a plan or a state file. It works offline and needs no cloud credentials.</p>
+            <p>It writes the result into pull requests on GitHub, GitLab, Bitbucket and Azure DevOps, and sends it to Slack or Teams. AI assistants can use it through MCP and editors through a language server.</p>
             <p>Put limits in <code>forebill.hcl</code>. When a change breaks one, the command ends with code 2 and the pipeline stops.</p>
             <p>If something cannot be priced, it is listed by name with the reason. It is never counted as zero in silence.</p>
         </div>
         <div class="stack"><pre><code>forebill estimate ./infra
 forebill diff ./main ./my-branch --format md
-forebill fix ./infra --apply</code></pre>
+forebill fix ./infra --apply
+forebill fit ./infra --budget 2000
+forebill grow ./infra --users 10000
+forebill history ./infra</code></pre>
         <pre><code>budget {
   monthly  = 2500
   increase = 300
@@ -75,6 +93,7 @@ deny "no-gpu" {
 </section>
 @code {
     Estimate _start = default!, _now = default!; List<Fix> _offers = []; readonly HashSet<string> _on = []; Config _config = default!;
+    static int Count => Estimator.Supported.Values.Sum(v => v.Count);
     decimal _saved => _start.Total.Expected - _now.Total.Expected;
 
     protected override void OnInitialized()

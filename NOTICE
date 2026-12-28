@@ -1,0 +1,9 @@
+Google Cloud prices in src/Forebill.Core/books come from pricing.yml of
+google-cloud-pricing-cost-calculator, https://github.com/Cyclenerd/google-cloud-pricing-cost-calculator
+Copyright Nils Knieling. Licensed under the Apache License, Version 2.0,
+https://www.apache.org/licenses/LICENSE-2.0. The data was converted to another format.
+
+Support dates come from https://endoflife.date (MIT License).
+Exchange rates come from the European Central Bank.
+AWS and Azure prices come from their public price lists.
+YamlDotNet is used under the MIT License, Copyright Antoine Aubry and contributors.

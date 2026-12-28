@@ -1,0 +1,15 @@
+{
+  "name": "forebill",
+  "displayName": "Forebill",
+  "description": "The monthly cost above each resource in infrastructure code",
+  "version": "0.2.0",
+  "publisher": "srdjan-ethernal",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "activationEvents": ["workspaceContains:**/*.tf", "workspaceContains:**/*.tofu", "workspaceContains:**/*.yaml"],
+  "main": "./extension.js",
+  "contributes": {
+    "configuration": { "title": "Forebill", "properties": { "forebill.path": { "type": "string", "default": "forebill", "scope": "machine", "description": "Path of the forebill program" } } }
+  },
+  "capabilities": { "untrustedWorkspaces": { "supported": false, "description": "Forebill reads settings from the folder." } }
+}

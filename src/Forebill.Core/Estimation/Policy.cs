@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Forebill.Hcl;
+using Forebill.Loading;
 
 namespace Forebill.Estimation;
 
@@ -31,43 +32,78 @@ public sealed class Comparison
 
 public static class Policy
 {
-    public static List<Violation> Check(Estimate e, Config c, Comparison? diff = null)
+    public static List<Violation> Check(Estimate e, Config c, Comparison? diff = null, IReadOnlyList<Fix>? fixes = null)
     {
-        var list = new List<Violation>();
-        if (c.Budget is { } b)
-        {
-            decimal Pick(Money m) => b.UseHigh ? m.High : m.Expected;
-            string which = b.UseHigh ? "high" : "expected";
-            if (Pick(e.Total) > b.Monthly) list.Add(new(b.Block, "budget", null, $"The {which} monthly cost is {Report.Usd(Pick(e.Total))}, above the budget of {Report.Usd(b.Monthly.Value)}."));
-            if (diff is not null)
-            {
-                decimal up = Pick(diff.After.Total) - Pick(diff.Before.Total), from = Pick(diff.Before.Total);
-                if (up > b.Increase) list.Add(new(b.Block, "budget", null, $"This change adds {Report.Usd(up)} a month, above the limit of {Report.Usd(b.Increase.Value)}."));
-                if (from > 0 && up / from * 100 > b.IncreasePercent) list.Add(new(b.Block, "budget", null, $"This change adds {up / from * 100:0.#}%, above the limit of {b.IncreasePercent:0.#}%."));
-            }
-            if (e.NotPriced.Any()) list.Add(new(false, "budget", null, $"{e.NotPriced.Count()} resources have no price, so the budget check does not include them."));
-        }
+        var list = new List<(Violation V, Resource? R)>();
+        void Add(bool block, string rule, Resource? r, string message) => list.Add((new(block, rule, r?.Address, message), r));
+        var old = diff?.Before.Resources.Select(r => r.Resource.Address).ToHashSet();
+        // Rules for new resources never stop work on what is already running.
+        bool Applies(RuleScope s, Resource r) => (!s.OnlyNew || old?.Contains(r.Address) != true) && (s.Production is not { } p || p == c.IsProduction(r));
+
+        foreach (var b in c.Budgets) CheckBudget(b, e, diff, Add);
         foreach (var r in e.Resources.Select(x => x.Resource))
         {
-            if (c.Regions.Count > 0 && r.Type.StartsWith("aws_") && !c.Regions.Contains(r.Region)) list.Add(new(true, "regions", r.Address, $"Region {r.Region} is not allowed."));
-            foreach (var d in c.Deny.Where(d => d.Type == r.Type || d.Type == "*"))
+            bool global = r.Region == "" || r.Type is "aws_route53_zone" or "aws_cloudfront_distribution" or "aws_route53_health_check" || r.Type.StartsWith("aws_iam_") || r.Type.StartsWith("k8s_") || !r.Type.Contains('_');
+            if (c.Regions.Count > 0 && !global && !c.Regions.Contains(r.Region)) Add(true, "regions", r, $"Region {r.Region} is not allowed.");
+            foreach (var d in c.Deny.Where(d => (d.Type == "*" || Config.Matches(d.Type, r.Type)) && Applies(d.For, r)))
             {
-                var v = r.Get(d.Attribute);
+                // "region" is not always written on the resource, but it is always known.
+                var v = r.Get(d.Attribute) ?? (d.Attribute == "region" ? r.Region : null);
                 if (v is null) continue;
-                if (v is Unknown u) { list.Add(new(false, d.Name, r.Address, $"{d.Attribute} is not known, so this rule was not checked: {u.Reason}")); continue; }
+                if (v is Unknown u) { Add(false, d.Name, r, $"{d.Attribute} is not known, so this rule was not checked: {u.Reason}"); continue; }
                 bool hit;
-                try { hit = d.Matches.IsMatch(Evaluator.Text(v)); } catch (RegexMatchTimeoutException) { list.Add(new(true, d.Name, r.Address, "The pattern took too long to check.")); continue; }
-                if (hit) list.Add(new(d.Block, d.Name, r.Address, d.Message ?? $"{d.Attribute} = {Evaluator.Text(v)} is not allowed."));
+                try { hit = d.Matches.IsMatch(d.Attribute is "instance_type" or "instance_class" or "size" && d.Matches.ToString().Contains(':') ? $"{r.Region}:{Evaluator.Text(v)}" : Evaluator.Text(v)); } catch (RegexMatchTimeoutException) { Add(true, d.Name, r, "The pattern took too long to check."); continue; }
+                if (hit != d.Allow) Add(d.Block, d.Name, r, d.Message ?? $"{d.Attribute} = {Evaluator.Text(v)} is not allowed.");
             }
         }
-        foreach (var x in c.RequiredTags.Count == 0 ? [] : e.Resources.Where(x => x.Lines.Count > 0 && x.Resource.Type != "aws_autoscaling_group"))
+        if (c.RequiredTags.Count + c.TagValues.Count > 0) Tags(e, c, Applies, Add);
+        foreach (var f in fixes ?? [])
         {
-            var tags = x.Resource.Get("tags"); var all = x.Resource.Get("tags_all");
-            if (tags is Unknown) { list.Add(new(false, "tags", x.Resource.Address, "Tags are not known, so they were not checked.")); continue; }
-            var have = Evaluator.Pairs(tags).Concat(Evaluator.Pairs(all)).Select(p => Evaluator.Text(p.Key)).Concat(e.Project.DefaultTags).ToHashSet();
-            var missing = c.RequiredTags.Where(t => !have.Contains(t)).ToList();
-            if (missing.Count > 0) list.Add(new(c.TagsBlock, "tags", x.Resource.Address, $"Missing tags: {string.Join(", ", missing)}."));
+            var rule = c.Checks.LastOrDefault(k => k.Id == f.Check) ?? c.Checks.LastOrDefault(k => k.Id == "*");
+            if (rule?.Block is not { } block) continue;
+            foreach (var r in f.Changes.Select(x => x.Address).Distinct().Select(a => e.Project.Resources.First(r => r.Address == a)).Where(r => Applies(rule.For, r)).Take(1))
+                Add(block, f.Check, r, rule.Message ?? $"{f.Title} would save {Report.Usd(f.Saving.Expected)} a month. {f.Why}");
         }
-        return [.. list.OrderByDescending(v => v.Blocks)];
+        foreach (var x in c.Exemptions.Where(x => x.Until < c.Today)) Add(false, "ignore", null, $"The exception for {x.Match} ended on {x.Until:yyyy-MM-dd} and no longer counts: {x.Reason}");
+        return [.. list.Where(x => !Exempt(c, x.V.Rule, x.R)).Select(x => x.V).OrderByDescending(v => v.Blocks)];
+    }
+
+    public static bool Exempt(Config c, string rule, Resource? r) => r is not null && c.Exemptions.Any(x => !(x.Until < c.Today) && (x.Rule is null || x.Rule == rule) && Config.Matches(x.Match, r));
+
+    static bool Within(Budget b, Resource r) =>
+        (b.Match is null || Config.Matches(b.Match, r)) && (b.Module is null || Resource.StripKeys(r.Address).StartsWith($"module.{b.Module}.", StringComparison.Ordinal))
+        && (b.Tag is null || r.Get("tags." + b.Tag[..b.Tag.IndexOf('=')]) is { } v and not Unknown && Evaluator.Text(v) == b.Tag[(b.Tag.IndexOf('=') + 1)..]);
+
+    static void CheckBudget(Budget b, Estimate e, Comparison? diff, Action<bool, string, Resource?, string> add)
+    {
+        bool part = b.Match is not null || b.Module is not null || b.Tag is not null;
+        Money Sum(Estimate x) => part ? x.Resources.Where(r => Within(b, r.Resource)).Aggregate(default(Money), (a, r) => a + r.Total) : x.Total;
+        decimal Pick(Money m) => b.UseHigh ? m.High : m.Expected;
+        string which = b.UseHigh ? "high" : "expected", rule = b.Name is null ? "budget" : $"budget {b.Name}"; var now = Pick(Sum(e));
+        if (now > b.Monthly) add(b.Block, rule, null, $"The {which} monthly cost is {Report.Usd(now)}, above the budget of {Report.Usd(b.Monthly.Value)}.");
+        if (diff is not null)
+        {
+            decimal from = Pick(Sum(diff.Before)), up = now - from;
+            if (up > b.Increase) add(b.Block, rule, null, $"This change adds {Report.Usd(up)} a month, above the limit of {Report.Usd(b.Increase.Value)}.");
+            if (from > 0 && up / from * 100 > b.IncreasePercent) add(b.Block, rule, null, $"This change adds {up / from * 100:0.#}%, above the limit of {b.IncreasePercent:0.#}%.");
+        }
+        int missing = e.NotPriced.Count(r => !part || Within(b, r.Resource));
+        if (missing > 0) add(false, rule, null, $"{missing} resources have no price, so the budget check does not include them.");
+        if (part && !e.Resources.Any(r => Within(b, r.Resource))) add(false, rule, null, "No resource belongs to this budget.");
+    }
+
+    static void Tags(Estimate e, Config c, Func<RuleScope, Resource, bool> applies, Action<bool, string, Resource?, string> add)
+    {
+        foreach (var x in e.Resources.Where(x => (c.TagTypes.Count > 0 ? c.TagTypes.Any(t => Config.Matches(t, x.Resource.Type)) : x.Lines.Count > 0 && x.Resource.Type != "aws_autoscaling_group") && applies(c.TagScope, x.Resource)))
+        {
+            var r = x.Resource; string name = r.Type.StartsWith("google_") ? "labels" : "tags";
+            var tags = r.Get(name);
+            if (tags is Unknown) { add(false, "tags", r, "Tags are not known, so they were not checked."); continue; }
+            var have = Evaluator.Pairs(tags).Concat(Evaluator.Pairs(r.Get(name + "_all"))).GroupBy(p => Evaluator.Text(p.Key)).ToDictionary(g => g.Key, g => g.Last().Value);
+            var missing = c.RequiredTags.Where(t => !have.ContainsKey(t) && !e.Project.DefaultTags.Contains(t)).ToList();
+            if (missing.Count > 0) add(c.TagsBlock, "tags", r, $"Missing tags: {string.Join(", ", missing)}.");
+            foreach (var (key, rx) in c.TagValues)
+                if (have.TryGetValue(key, out var v) && v is not Unknown && !rx.IsMatch(Evaluator.Text(v))) add(c.TagsBlock, "tags", r, $"Tag {key} = {Evaluator.Text(v)} is not an allowed value.");
+        }
     }
 }

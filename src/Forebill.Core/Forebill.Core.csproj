@@ -9,7 +9,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="books\*.json.gz" LogicalName="books.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="books\*.json.gz;books\rates.json" LogicalName="books.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
 </Project>

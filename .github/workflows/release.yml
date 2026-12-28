@@ -1,0 +1,22 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet test tests/Forebill.Tests
+      - run: |
+          for os in linux-x64 linux-arm64 osx-arm64 osx-x64 win-x64; do
+            dotnet publish src/Forebill.Cli -c Release -r "$os" --self-contained -p:PublishSingleFile=true -o "out/$os"
+            tar -czf "forebill-$os.tar.gz" -C "out/$os" .
+          done
+          sha256sum forebill-*.tar.gz > checksums.txt
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" forebill-*.tar.gz checksums.txt --generate-notes

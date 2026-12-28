@@ -1,0 +1,7 @@
+{
+  "name": "forebill",
+  "version": "0.2.0",
+  "description": "The monthly cost of infrastructure code while you write it",
+  "homepage": "https://github.com/srdjan-ethernal/forebill",
+  "mcpServers": { "forebill": { "command": "forebill", "args": ["mcp"] } }
+}

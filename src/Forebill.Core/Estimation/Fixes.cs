@@ -19,11 +19,13 @@ public sealed record Edit(string File, int Line, int Start, int End, string Old,
 /// <summary>One proposal. The saving is never a rule of thumb: the changed code is priced again.</summary>
 public sealed record Fix(string Id, string Address, string Title, string Why, Risk Risk, Money Saving, IReadOnlyList<Edit> Edits, string? Manual, IReadOnlyList<(string Address, string Path, object? Value)> Changes)
 {
-    /// <summary>Fixes that touch the same setting exclude each other.</summary>
-    public bool Conflicts(Fix other) => Changes.Any(c => other.Changes.Any(o => o.Address == c.Address && o.Path == c.Path));
+    /// <summary>The name of the check that found it, see "forebill checks".</summary>
+    public string Check => Fixes.Catalog.Keys.OrderByDescending(k => k.Length).FirstOrDefault(k => Id[(Id.LastIndexOf('/') + 1)..].StartsWith(k, StringComparison.Ordinal)) ?? "";
+    /// <summary>Fixes that touch the same setting exclude each other, and so do two kinds of the same step such as "newer" and "arm".</summary>
+    public bool Conflicts(Fix other) => Changes.Any(c => other.Changes.Any(o => o.Address == c.Address && (o.Path == c.Path || o.Path == "_removed" || c.Path == "_removed")));
 }
 
-public static class Fixes
+public static partial class Fixes
 {
     sealed record Idea(string Kind, string Title, string Why, Risk Risk, List<(string Path, object? Value)> Changes, string? ByHand = null);
 
@@ -34,7 +36,8 @@ public static class Fixes
         var costs = estimate.Resources.ToDictionary(r => r.Resource.Address, r => r.Total);
         foreach (var group in estimate.Project.Resources.GroupBy(r => r.Declaration))
         {
-            var ideas = group.SelectMany(r => Ideas(r, estimate.Project, config).Select(i => (r, i))).GroupBy(x => x.i.Kind);
+            var ideas = group.SelectMany(r => Ideas(r, estimate.Project, config).Concat(PriceBook.ForRegion(r.Region) is { } book ? MoreIdeas(r, estimate.Project, config, book) : []).Select(i => (r, i)))
+                .Where(x => !Policy.Exempt(config, Catalog.Keys.OrderByDescending(k => k.Length).First(k => x.i.Kind.StartsWith(k)), x.r)).GroupBy(x => x.i.Kind);
             foreach (var g in ideas)
             {
                 var list = g.ToList();
@@ -76,7 +79,7 @@ public static class Fixes
         foreach (var r in changed.Resources)
         {
             // Groups and services take their size from another resource, so they are priced again too.
-            if (!touched.Contains(r.Declaration) && r.Type is not ("aws_autoscaling_group" or "aws_eks_node_group" or "aws_ecs_service" or "aws_instance" or "aws_rds_cluster_instance" or "aws_db_instance")) continue;
+            if (!touched.Contains(r.Declaration) && r.Type is not ("aws_autoscaling_group" or "aws_eks_node_group" or "aws_ecs_service" or "aws_instance" or "aws_rds_cluster_instance" or "aws_db_instance" or "google_compute_instance_group_manager" or "google_compute_region_instance_group_manager")) continue;
             before += costs[r.Address]; after += Estimator.Price(changed, r, config).Total;
         }
         return before - after;
@@ -97,13 +100,6 @@ public static class Fixes
         var p = type[lead.Length..].Split('.');
         if (!type.StartsWith(lead) || p.Length != 2 || !map.TryGetValue(p[0], out var options) || book.Find(prefix + type) is not { } now) return null;
         return options.Select(o => $"{lead}{o}.{p[1]}").FirstOrDefault(t => book.Find(prefix + t) is { } x && x.First < now.First);
-    }
-
-    static bool NotProduction(Resource r)
-    {
-        var words = new List<string> { r.Address };
-        foreach (var k in new[] { "Environment", "environment", "Env", "env", "Stage", "stage" }) if (r.Get("tags." + k) is string s) words.Add(s);
-        return words.Any(w => w.ToLowerInvariant().Split('.', '_', '-', '/', '"', '[', ']').Any(x => x is "dev" or "development" or "test" or "testing" or "qa" or "staging" or "stage" or "sandbox"));
     }
 
     static IEnumerable<Idea> Ideas(Resource r, Project project, Config config)
@@ -135,7 +131,7 @@ public static class Fixes
             string engine = r.Get("engine") as string ?? "", az = r.Get("multi_az") is true ? "multi" : "single";
             if (r.Get("instance_class") is string cls && Swap(cls, Arm, book, $"rds/{engine}/{az}/", "db.") is { } g)
                 yield return new("arm", $"{cls} to {g}", "The same size on Graviton. RDS runs the database, so nothing has to be rebuilt. It needs one restart.", Risk.Check, [("instance_class", g)]);
-            if (az == "multi" && NotProduction(r))
+            if (az == "multi" && !config.IsProduction(r))
                 yield return new("single-zone", "One zone instead of two", "The name or tags say this is not production. The standby copy doubles the price.", Risk.Decide, [("multi_az", false)]);
         }
         if (r.Type is "aws_elasticache_replication_group" or "aws_elasticache_cluster" && r.Get("node_type") is string node)

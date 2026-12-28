@@ -1,0 +1,92 @@
+@inject Workbench W
+<div class="tabs ahead" role="tablist">
+    @foreach (var (id, name) in Views) { <button type="button" role="tab" aria-selected="@(id == _view ? "true" : "false")" @onclick="() => Open(id)">@name</button> }
+</div>
+<div class="panel" role="tabpanel">
+    @if (_busy) { <p>Reading the prices of other regions…</p> }
+    else switch (_view)
+    {
+        case "grow":
+            <p>The bill when traffic grows. Machines grow up to the limit in the code. <label>Users today <input type="number" min="1" inputmode="numeric" value="@_users" @onchange='x => { _users = decimal.TryParse((string?)x.Value, out var n) && n > 0 ? n : null; Work(); }' /></label></p>
+            <table><thead><tr><th>Traffic</th>@if (_users is not null) { <th class="n">Users</th> }<th class="n">A month</th>@if (_users is not null) { <th class="n">For each user</th> }<th>At the limit</th></tr></thead>
+                <tbody>@foreach (var g in _grow) { <tr><td>× @g.Factor</td>@if (_users is not null) { <td class="n">@Report.Short(_users.Value * g.Factor)</td> }<td class="n"><b>@Report.Usd(g.Total)</b></td>@if (_users is not null) { <td class="n">@((g.PerUser!.Value * Report.Rate).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture)) @Report.Currency</td> }<td>@string.Join(", ", g.AtLimit)</td></tr> }</tbody></table>
+            break;
+        case "fit":
+            <p><label>Budget for a month, @Report.Currency <input type="number" min="1" inputmode="decimal" value="@_budget" @onchange='x => { _budget = decimal.TryParse((string?)x.Value, System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null; Work(); }' /></label></p>
+            @if (_fit is { } f)
+            {
+                <p><b>@Report.Usd(f.Before) → @Report.Usd(f.After)</b> @(f.Steps.Count == 0 && f.Reached ? "Nothing has to change." : f.Reached ? "These are the least risky changes that reach it." : "The known changes do not reach it. This is the lowest they get.")</p>
+                <ul class="changes">@foreach (var s in f.Steps) { <li><span>@s.Address: @s.Title <small>@s.Risk.ToString().ToLowerInvariant()</small></span><b>@Report.Usd(-s.Saving.Expected)</b></li> }</ul>
+                @if (f.Steps.Any(s => s.Edits.Count > 0)) { <button type="button" class="btn" @onclick="() => OnApply.InvokeAsync([.. f.Steps.Where(s => s.Edits.Count > 0)])">Apply @f.Steps.Count(s => s.Edits.Count > 0) of @f.Steps.Count to the code</button> }
+            }
+            break;
+        case "regions":
+            @if (_regions.Count == 0) { <p>This needs a project that uses one cloud.</p> }
+            else
+            {
+                <table><thead><tr><th>Region</th><th class="n">Expected</th><th class="n">Change</th><th>Without a price</th></tr></thead>
+                    <tbody>@foreach (var r in _regions) { <tr><td>@r.Region@(r.Region == _here ? " (now)" : "")</td><td class="n"><b>@Report.Usd(r.Total.Expected)</b></td><td class="n">@(r.Region == _here ? "" : Report.Signed(r.Total.Expected - _regions.First(x => x.Region == _here).Total.Expected))</td><td>@(r.Missing == 0 ? "" : r.Missing)</td></tr> }</tbody></table>
+                <p class="fine">Traffic between regions and the distance to your users are not part of this.</p>
+            }
+            break;
+        case "commit":
+            @if (_commit.Count == 0) { <p>Nothing here runs all the time and has a price for a commitment.</p> }
+            else
+            {
+                <p>One-year commitments with nothing paid in advance save <b>@Report.Usd(_commit.Sum(c => c.Saving))</b> a month. Only machines that run at the lowest point are counted.</p>
+                <table><thead><tr><th>Resource</th><th class="n">Machines</th><th class="n">Now</th><th class="n">Committed</th><th class="n">Pays back after</th></tr></thead>
+                    <tbody>@foreach (var c in _commit) { <tr><td><code>@c.Address</code></td><td class="n">@c.Units.ToString("0")</td><td class="n">@Report.Usd(c.OnDemand)</td><td class="n">@Report.Usd(c.Committed)</td><td class="n">@c.MonthsToPayBack.ToString("0.0") months</td></tr> }</tbody></table>
+            }
+            break;
+        case "limits":
+            <p>The limits in the code, and the usual account limit for Lambda, allow at most <b>@Report.Usd(_most)</b> a month.</p>
+            <ul class="changes">@foreach (var i in _items.Where(i => i.Most is not null)) { <li><span>@i.Address, @i.Name <small>@i.Why</small></span><b>@Report.Usd(i.Most!.Value)</b></li> }</ul>
+            @if (_items.Any(i => i.Most is null)) { <p>Nothing in the code limits these: @string.Join("; ", _items.Where(i => i.Most is null).Select(i => $"{i.Address}, {i.Name.ToLowerInvariant()}")).</p> }
+            break;
+        case "calendar":
+            @if (_rises.Count == 0) { <p>No price rise is known for this code in the next 24 months.</p> }
+            else { <ul class="changes">@foreach (var r in _rises) { <li><span>@r.From.ToString("yyyy-MM-dd") @r.Address <small>@r.What</small></span><b>@Report.Signed(r.PerMonth)</b></li> }</ul> }
+            break;
+        case "group":
+            <p><label>Group by <select value="@_by" @onchange='x => { _by = (string)x.Value!; Work(); }'><option value="service">service</option><option value="module">module</option><option value="region">region</option><option value="file">file</option>@foreach (var t in _tags) { <option value="tag:@t">tag @t</option> }</select></label></p>
+            <ul class="changes">@foreach (var (name, total) in _groups) { <li><span>@name</span><b>@Report.Usd(total.Expected)</b></li> }</ul>
+            break;
+    }
+</div>
+@code {
+    [Parameter] public EventCallback<IReadOnlyList<Fix>> OnApply { get; set; }
+    static readonly (string Id, string Name)[] Views = [("grow", "More traffic"), ("fit", "Fit a budget"), ("commit", "Commitments"), ("limits", "Highest bill"), ("calendar", "Price rises"), ("regions", "Regions"), ("group", "Groups")];
+    string _view = "grow", _by = "service", _here = ""; int _seen = -1; bool _busy; decimal? _users, _budget; decimal _most;
+    List<Analysis.GrowthStep> _grow = []; Analysis.FitResult? _fit; List<Analysis.RegionCost> _regions = []; List<Analysis.Commitment> _commit = []; List<Analysis.Exposed> _items = []; List<Analysis.Rise> _rises = []; List<(string Name, Money Total)> _groups = []; List<string> _tags = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_seen == W.Version || W.Result is null) return;
+        _seen = W.Version;
+        // The comparison of regions is slow, so it does not follow the typing.
+        if (_view == "regions") _view = "grow";
+        Work(); await Task.CompletedTask;
+    }
+    async Task Open(string id)
+    {
+        _view = id;
+        if (id == "regions") { _busy = true; StateHasChanged(); await Task.Delay(30); }
+        Work(); _busy = false;
+    }
+    void Work()
+    {
+        var e = W.Result!; var c = W.Settings;
+        switch (_view)
+        {
+            case "grow": _grow = Analysis.Grow(e, [1, 2, 5, 10, 100], _users); break;
+            case "fit": _budget ??= Math.Round(e.Total.Expected * Report.Rate * 0.8m); _fit = Analysis.Fit(e, c, _budget.Value / Report.Rate, W.View); break;
+            case "regions": _here = e.Project.Resources.Where(r => r.Region != "").GroupBy(r => r.Region).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? ""; _regions = Analysis.Regions(e.Project, c); if (_regions.All(r => r.Region != _here)) _regions = []; break;
+            case "commit": _commit = Analysis.Commitments(e, c); break;
+            case "limits": (_most, _items) = Analysis.Exposure(e); break;
+            case "calendar": _rises = Analysis.Calendar(e.Project, c); break;
+            case "group":
+                _tags = [.. e.Project.Resources.SelectMany(r => Forebill.Hcl.Evaluator.Pairs(r.Get("tags")).Select(p => Forebill.Hcl.Evaluator.Text(p.Key))).Distinct().Order().Take(20)];
+                _groups = Analysis.Group(e, _by); break;
+        }
+    }
+}

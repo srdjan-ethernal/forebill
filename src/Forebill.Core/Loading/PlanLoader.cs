@@ -6,7 +6,7 @@ namespace Forebill.Loading;
 /// <summary>Reads the output of "terraform show -json plan.out" (or tofu). It also knows what is deployed now.</summary>
 public static class PlanLoader
 {
-    public static bool LooksLikePlan(string text) => text.AsSpan().TrimStart().StartsWith("{") && text.Contains("\"format_version\"");
+    public static bool LooksLikePlan(string text) => text.AsSpan().TrimStart().StartsWith("{") && (text.Contains("\"format_version\"") || text.Contains("\"terraform_version\"") && text.Contains("\"serial\""));
 
     public static Project Load(string json, string defaultRegion = "us-east-1")
     {
@@ -19,6 +19,7 @@ public static class PlanLoader
             var root = doc.RootElement;
             if (!root.TryGetProperty("resource_changes", out var changes) || changes.ValueKind != JsonValueKind.Array)
             {
+                if (State(root, after, defaultRegion)) { after.Before = null; TerraformLoader.FinishRegions(after); return after; }
                 after.Diagnostics.Add(new(Severity.Error, "the file has no resource_changes. Create it with: terraform show -json plan.out"));
                 return after;
             }
@@ -41,12 +42,40 @@ public static class PlanLoader
                 }
             }
         }
+        TerraformLoader.FinishRegions(after); TerraformLoader.FinishRegions(before);
         return after;
+    }
+
+    /// <summary>State files hold what is deployed now: the output of "terraform show -json", or terraform.tfstate itself.</summary>
+    static bool State(JsonElement root, Project into, string region)
+    {
+        void Read(JsonElement module)
+        {
+            if (module.TryGetProperty("resources", out var rs))
+                foreach (var r in rs.EnumerateArray())
+                    if (r.TryGetProperty("mode", out var m) && m.GetString() == "managed" && Convert(r, "values") is Dictionary<string, object?> v) into.Resources.Add(Make(r.GetProperty("address").GetString()!, r.GetProperty("type").GetString()!, v, region));
+            if (module.TryGetProperty("child_modules", out var kids)) foreach (var k in kids.EnumerateArray()) Read(k);
+        }
+        if (root.TryGetProperty("values", out var values) && values.TryGetProperty("root_module", out var top)) { Read(top); return true; }
+        if (!root.TryGetProperty("serial", out _) || !root.TryGetProperty("resources", out var list) || list.ValueKind != JsonValueKind.Array) return false;
+        foreach (var r in list.EnumerateArray())
+        {
+            if (r.GetProperty("mode").GetString() != "managed") continue;
+            string type = r.GetProperty("type").GetString()!, address = (r.TryGetProperty("module", out var mod) ? mod.GetString() + "." : "") + type + "." + r.GetProperty("name").GetString();
+            foreach (var i in r.GetProperty("instances").EnumerateArray())
+            {
+                if (Convert(i, "attributes") is not Dictionary<string, object?> v) continue;
+                string key = i.TryGetProperty("index_key", out var ik) ? ik.ValueKind == JsonValueKind.Number ? $"[{ik}]" : $"[\"{ik.GetString()}\"]" : "";
+                into.Resources.Add(Make(address + key, type, v, region));
+            }
+        }
+        return true;
     }
 
     static Resource Make(string address, string type, Dictionary<string, object?> values, string region)
     {
-        if (values.GetValueOrDefault("region") is string own && own != "") region = own;
+        if (!type.StartsWith("aws_")) region = TerraformLoader.RegionOf(type, values, region, "");
+        else if (values.GetValueOrDefault("region") is string own && own != "") region = own;
         else if (values.GetValueOrDefault("arn") is string arn && arn.Split(':') is { Length: > 5 } p && p[3] != "") region = p[3];
         return new Resource { Address = address, Type = type, Region = region, Values = values };
     }
@@ -102,7 +131,7 @@ public static class PlanLoader
             if (e.TryGetProperty("references", out var refs) && refs.ValueKind == JsonValueKind.Array)
             {
                 foreach (var r in refs.EnumerateArray())
-                    if (r.GetString() is { } s && s.StartsWith("aws_") && s.Split('.') is { Length: >= 2 } p) { d.TryAdd(at, module + Resource.StripKeys(p[0] + "." + p[1])); break; }
+                    if (r.GetString() is { } s && !(s.StartsWith("var.") || s.StartsWith("local.") || s.StartsWith("each.") || s.StartsWith("count.") || s.StartsWith("data.") || s.StartsWith("module.") || s.StartsWith("path.")) && s.Split('.') is { Length: >= 2 } p) { d.TryAdd(at, module + Resource.StripKeys(p[0] + "." + p[1])); break; }
                 return;
             }
             foreach (var p in e.EnumerateObject()) Collect(p.Value, at == "" ? p.Name : at + "." + p.Name, module, d);

@@ -1,0 +1,39 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Parameters:
+  Size:
+    Type: String
+    Default: m5.large
+  Stage:
+    Type: String
+    Default: production
+Conditions:
+  IsProduction: !Equals [!Ref Stage, production]
+Resources:
+  Web:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref Size
+      ImageId: ami-12345678
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp2
+            VolumeSize: 100
+  Orders:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: postgres
+      EngineVersion: "13"
+      DBInstanceClass: db.m6g.large
+      AllocatedStorage: "100"
+      StorageType: gp3
+      MultiAZ: !If [IsProduction, true, false]
+  Jobs:
+    Type: AWS::Lambda::Function
+    Properties:
+      MemorySize: 512
+      Runtime: nodejs22.x
+  Carts:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST

@@ -7,10 +7,10 @@
 <section class="work">
     <div class="code">
         <div class="bar-top">
-            <h1 tabindex="-1">Your Terraform</h1>
+            <h1 tabindex="-1">Your code</h1>
             <label class="btn">Open folder<input id="pick-folder" type="file" webkitdirectory multiple @onchange='() => Pick("pick-folder")' /></label>
-            <label class="btn">Open files<input id="pick-files" type="file" multiple accept=".tf,.tfvars,.hcl,.json" @onchange='() => Pick("pick-files")' /></label>
-            <button type="button" class="btn quiet" @onclick="Sample">Example</button>
+            <label class="btn">Open files<input id="pick-files" type="file" multiple accept=".tf,.tofu,.tfvars,.tfstate,.hcl,.json,.yaml,.yml,.template" @onchange='() => Pick("pick-files")' /></label>
+            <select aria-label="Examples" @onchange='x => Sample((string)x.Value!)'><option value="">Examples</option>@foreach (var (id, name) in Workbench.Samples) { <option value="@id">@name</option> }</select>
         </div>
         @if (W.Folders.Count > 1)
         {
@@ -18,13 +18,13 @@
                 <select value="@W.Root" @onchange='x => W.SetRoot((string)x.Value!)'>@foreach (var f in W.Folders) { <option value="@f">@(f == "" ? "(top folder)" : f)</option> }</select>
             </label>
         }
-        @if (W.Plan is not null) { <p class="msg">A Terraform plan is open. The bill compares what is deployed now with what the plan would create.</p> }
+        @if (W.Plan is not null) { <p class="msg">@W.PlanName is open.@(W.Diff is null ? "" : " The bill compares what is deployed now with what the plan would create.")</p> }
         <div class="tabs" role="tablist">@foreach (var f in W.Files.Keys.Order()) { <button type="button" role="tab" aria-selected="@(f == W.Current ? "true" : "false")" @onclick="() => Show(f)">@f</button> }
             @if (W.Files.Count > 0 && !W.Files.ContainsKey(Path("forebill.hcl"))) { <button type="button" class="add" @onclick="AddConfig">Add rules</button> }
         </div>
         @if (W.Current is not null)
         {
-            <textarea id="editor" aria-label="@W.Current" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" value="@W.Files[W.Current]" @oninput="Typing"></textarea>
+            <textarea id="editor" @key="W.Current" aria-label="@W.Current" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" value="@W.Files[W.Current]" @oninput="Typing"></textarea>
         }
         <p class="fine">Your code is read inside this browser tab. It is not uploaded or stored.</p>
         @if (_error is not null) { <p class="msg bad" role="alert">@_error</p> }
@@ -37,7 +37,7 @@
         <div class="result">
             @if (W.Stale) { <p class="msg bad" role="status">The code has an error right now. This bill is for the last version that could be read.</p> }
             <div class="total">
-                <p>Expected each month</p>
+                <div class="line-top"><p>Expected each month</p><label>Currency <select value="@Report.Currency" @onchange='x => W.SetCurrency((string)x.Value!)'><option>USD</option>@foreach (var c in Forebill.Pricing.Rates.Names) { <option>@c</option> }</select></label></div>
                 <strong>@Report.Usd(e.Total.Expected)</strong>
                 <p>@if (e.Total.Spread > 0.005m) { <text>Between @Report.Usd(e.Total.Low) and @Report.Usd(e.Total.High), depending on traffic and data.</text> } else { <text>This amount does not depend on usage.</text> }</p>
                 <RangeBar Value="e.Total" Max="e.Total.High" />
@@ -49,6 +49,8 @@
                 <div class="acts">
                     @if (W.Plan is null) { <button type="button" class="btn" @onclick="() => W.SetBaseline(W.Baseline is null)">@(W.Baseline is null ? "Compare my next edits with this" : "Stop comparing")</button> }
                     <button type="button" class="btn" @onclick="CopyComment">@(_copied ? "Copied" : "Copy pull request comment")</button>
+                    @if (W.Plan is null) { <button type="button" class="btn" @onclick="Share">@(_shared ? "Link copied" : "Copy link to this code")</button> }
+                    <label class="save-as">Save report <select @onchange='x => Save((string)x.Value!)'><option value="">Format</option><option value="html">Web page</option><option value="csv">Spreadsheet (CSV)</option><option value="json">JSON</option><option value="sarif">SARIF</option></select></label>
                     @if (W.Typed.Count > 0) { <button type="button" class="btn" @onclick='() => JS.InvokeVoidAsync("forebill.save", "forebill.hcl", W.ConfigText()).AsTask()'>Save forebill.hcl</button> }
                     @if (_applied) { <button type="button" class="btn" @onclick='() => JS.InvokeVoidAsync("forebill.save", W.Current!.Split((char)47)[^1], W.Files[W.Current]).AsTask()'>Save changed file</button> }
                 </div>
@@ -62,17 +64,33 @@
             }
             <h2>The bill</h2>
             <Bill Value="e" Editable="true" TypedUsage="W.Typed" OnUsage="SetUsage" />
-            <p class="fine">Select a resource to see each price and to type your own usage. @(e.Resources.Count(r => r.State == State.Free)) resources cost nothing. List prices from AWS, published @e.PricesPublished, without taxes, credits or free tier.</p>
+            <p class="fine">Select a resource to see each price and to type your own usage. @(e.Resources.Count(r => r.State == State.Free)) resources cost nothing. @Report.PriceNote(e)</p>
             @if (W.Fixes.Count > 0) { <h2>Ways to pay less</h2> <FixList Items="W.Fixes" OnApply="Apply" /> }
+            @if (W.Advice.Count > 0) { <h2>Worth a look</h2> <ul class="rules">@foreach (var a in W.Advice) { <li><code>@a.Address</code> @a.Text</li> }</ul> }
+            <h2>Look ahead</h2>
+            <Ahead OnApply="ApplyAll" />
         </div>
     }
 </section>
 @code {
-    string? _error; bool _copied, _applied; CancellationTokenSource? _wait; string? _pending;
+    string? _error; bool _copied, _applied, _shared; CancellationTokenSource? _wait; string? _pending;
 
     protected override void OnInitialized() { if (W.Result is null) W.OpenSample(); }
     string Path(string name) => W.Root == "" ? name : W.Root + "/" + name;
-    void Sample() { Flush(); _error = null; _applied = false; W.OpenSample(); }
+    void Sample(string id) { if (id == "") return; Flush(); _error = null; _applied = false; W.OpenSample(id); }
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first || await JS.InvokeAsync<string?>("forebill.shared") is not { } json) return;
+        try { W.Open(System.Text.Json.JsonSerializer.Deserialize<List<OpenFile>>(json)!); } catch (Exception x) when (x is System.Text.Json.JsonException or ArgumentNullException) { _error = "The link is damaged or was cut off."; }
+        StateHasChanged();
+    }
+    async Task Share()
+    {
+        Flush(); string url = await JS.InvokeAsync<string>("forebill.share", System.Text.Json.JsonSerializer.Serialize(W.Files.Select(f => new OpenFile(f.Key, f.Value))));
+        if (url == "") _error = "This is too much code for a link."; else _shared = await JS.InvokeAsync<bool>("forebill.copy", url);
+    }
+    async Task Save(string format) { if (format == "") return; Flush(); await JS.InvokeVoidAsync("forebill.save", "forebill-report." + format, Report.As(format, W.Result!, W.Fixes, W.Violations, W.Diff)); }
+    void ApplyAll(IReadOnlyList<Fix> f) { Flush(); W.Apply(f); _applied = true; }
     void Show(string f) { Flush(); W.Current = f; }
     void AddConfig()
     {
@@ -85,7 +103,7 @@
         _wait?.Cancel(); var mine = _wait = new(); _pending = (string)a.Value!;
         W.Files[W.Current!] = _pending;
         try { await Task.Delay(350, mine.Token); } catch (TaskCanceledException) { return; }
-        _copied = false; Flush();
+        _copied = _shared = false; Flush();
     }
     void Flush() { _wait?.Cancel(); if (_pending is not null) { _pending = null; W.Run(); } }
 
@@ -93,9 +111,9 @@
     {
         Flush(); _error = null;
         var files = await JS.InvokeAsync<OpenFile[]>("forebill.read", id);
-        if (files.Length == 0) { _error = "No Terraform files were found there. Forebill reads .tf, .tfvars, forebill.hcl and plan files in JSON."; return; }
+        if (files.Length == 0) { _error = "No code was found there that Forebill can read: Terraform, OpenTofu, Terragrunt, CloudFormation, ARM, Kubernetes, or a plan or state file."; return; }
         _applied = false; W.Open(files);
-        if (W.Plan is null && W.Folders.Count == 0) _error = "There is no .tf file and no Terraform plan among these files.";
+        if (W.Plan is null && W.Result?.Resources.Count is null or 0) _error = "No resources were found in these files.";
     }
     void SetUsage((string[] Addresses, string Key, decimal? Value) u) { foreach (var a in u.Addresses) W.SetUsage(a, u.Key, u.Value); }
     void Apply(Fix f) { Flush(); W.Apply([f]); _applied = true; }

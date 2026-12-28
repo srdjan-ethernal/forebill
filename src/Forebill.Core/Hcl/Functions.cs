@@ -27,7 +27,7 @@ static class Functions
         if (c.Name == "length" && a is [List<object?> known]) return (decimal)known.Count;
         if (a.OfType<Unknown>().FirstOrDefault() is { } u) return u;
         try { return Run(c.Name, a) ?? (c.Name is "lookup" or "element" or "one" ? null : new Unknown($"{c.Name}() is not evaluated")); }
-        catch (Exception ex) when (ex is InvalidCastException or ArgumentException or InvalidOperationException or FormatException) { return new Unknown($"{c.Name}() has wrong arguments"); }
+        catch (Exception ex) when (ex is InvalidCastException or ArgumentException or InvalidOperationException or FormatException or IndexOutOfRangeException or System.Text.Json.JsonException or System.Text.RegularExpressions.RegexMatchTimeoutException) { return new Unknown($"{c.Name}() has wrong arguments"); }
     }
 
     static List<object?> L(object? v) => (List<object?>)v!;
@@ -83,6 +83,27 @@ static class Functions
             case "reverse": return Enumerable.Reverse(L(a[0])).ToList();
             case "sort": return L(a[0]).OrderBy(Text, StringComparer.Ordinal).ToList();
             case "zipmap": return L(a[0]).Zip(L(a[1])).ToDictionary(p => Text(p.First), p => p.Second);
+            case "sum": return L(a[0]).Sum(N);
+            case "pow": return (decimal)Math.Pow((double)N(a[0]), (double)N(a[1]));
+            case "alltrue": return L(a[0]).All(Truth);
+            case "anytrue": return L(a[0]).Any(Truth);
+            case "coalescelist": return a.Select(L).FirstOrDefault(l => l.Count > 0) ?? [];
+            case "chunklist": return L(a[0]).Chunk((int)N(a[1])).Select(c => (object?)c.ToList()).ToList();
+            case "index": { int i = L(a[0]).FindIndex(x => Same(x, a[1])); return i < 0 ? new Unknown("index() found nothing") : (decimal)i; }
+            case "setunion": return Distinct(a.SelectMany(L));
+            case "setintersection": return L(a[0]).Where(x => a.Skip(1).All(o => L(o).Any(y => Same(x, y)))).ToList();
+            case "setsubtract": return L(a[0]).Where(x => !L(a[1]).Any(y => Same(x, y))).ToList();
+            case "substr": { string t = Text(a[0]); int from = (int)N(a[1]), len = (int)N(a[2]); if (from < 0) from += t.Length; return t.Substring(from, len < 0 ? t.Length - from : Math.Min(len, t.Length - from)); }
+            case "trim": return Text(a[0]).Trim(Text(a[1]).ToCharArray());
+            case "formatlist": { int n = a.Skip(1).OfType<List<object?>>().Select(l => l.Count).DefaultIfEmpty(1).Max(); return Enumerable.Range(0, n).Select(i => Run("format", [a[0], .. a.Skip(1).Select(x => x is List<object?> l ? l[i] : x)])).ToList(); }
+            case "jsonencode" or "yamlencode": return "(encoded)";
+            case "jsondecode": return Forebill.Loading.Tree.Json(Text(a[0]));
+            case "yamldecode": return Forebill.Loading.Tree.Yaml(Text(a[0])).FirstOrDefault();
+            case "find_in_parent_folders" or "get_terragrunt_dir" or "path_relative_to_include" or "get_parent_terragrunt_dir": return ".";
+            case "regexall": return System.Text.RegularExpressions.Regex.Matches(Text(a[1]), Text(a[0]), System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(200)).Select(m => (object?)m.Value).ToList();
+            case "cidrsubnet": return Subnet(Text(a[0]), (int)N(a[1]), (long)N(a[2]));
+            case "cidrsubnets": { long at = 0; var r = new List<object?>(); foreach (var b in a.Skip(1)) { r.Add(Subnet(Text(a[0]), (int)N(b), at)); at++; } return r; }
+            case "cidrhost": return Text(a[0]).Split('/')[0];
             case "setproduct": return a.Select(L).Aggregate(new List<object?> { new List<object?>() }, (acc, l) =>
                 acc.Count * (long)l.Count > MaxItems ? throw new ArgumentException() : acc.SelectMany(p => l.Select(x => (object?)L(p).Append(x).ToList())).ToList());
             case "format":
@@ -100,6 +121,13 @@ static class Functions
             }
         }
         return null;
+    }
+
+    static object? Subnet(string cidr, int bits, long number)
+    {
+        if (cidr.Split('/') is not [var ip, var len] || !System.Net.IPAddress.TryParse(ip, out var address) || address.GetAddressBytes() is not { Length: 4 } b || !int.TryParse(len, out int size) || size + bits > 32) return null;
+        uint start = (uint)(b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]), at = start + (uint)(number << (32 - size - bits));
+        return $"{at >> 24}.{at >> 16 & 255}.{at >> 8 & 255}.{at & 255}/{size + bits}";
     }
 
     static IEnumerable<object?> Flat(List<object?> l) => l.SelectMany(x => x is List<object?> i ? Flat(i) : [x]);

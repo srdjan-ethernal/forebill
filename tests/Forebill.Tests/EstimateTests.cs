@@ -29,8 +29,8 @@ public class EstimateTests
     [Fact]
     public void Every_shipped_region_has_the_same_core_prices()
     {
-        Assert.Equal(["eu-central-1", "eu-west-1", "us-east-1", "us-west-2"], PriceBook.ShippedRegions);
-        foreach (var region in PriceBook.ShippedRegions)
+        Assert.Equal(["eu-central-1", "eu-north-1", "eu-west-1", "us-east-1", "us-east-2", "us-west-2"], PriceBook.ShippedRegions.Where(r => Clouds.Of(r) == Cloud.Aws));
+        foreach (var region in PriceBook.ShippedRegions.Where(r => Clouds.Of(r) == Cloud.Aws))
         {
             var book = PriceBook.ForRegion(region)!;
             foreach (var key in new[] { "ec2/linux/m5.large", "ec2/windows/m5.large", "ebs/storage/gp2", "ebs/storage/gp3", "ebs/storage/io1", "ebs/iops/gp3", "ebs/iops/io1", "ebs/iops/io2", "ebs/throughput/gp3", "nat/hours", "nat/gb",
@@ -78,10 +78,10 @@ public class EstimateTests
 
     [Theory]
     [InlineData("resource \"aws_instance\" \"a\" {\n instance_type = var.size\n}\nvariable \"size\" {}", "variable size has no value")]
-    [InlineData("resource \"aws_msk_cluster\" \"a\" {\n}", "not supported yet")]
+    [InlineData("resource \"aws_msk_connector\" \"a\" {\n}", "not supported yet")]
     [InlineData("resource \"aws_instance\" \"a\" {\n instance_type = \"m99.huge\"\n}", "no price for ec2/linux/m99.huge")]
-    [InlineData("resource \"google_compute_instance\" \"a\" {\n}", "only AWS")]
-    [InlineData("resource \"aws_db_instance\" \"a\" {\n engine = \"oracle-ee\"\n instance_class = \"db.m5.large\"\n}", "oracle-ee is not supported")]
+    [InlineData("resource \"google_compute_instance\" \"a\" {\n}", "machine_type is not set")]
+    [InlineData("resource \"aws_db_instance\" \"a\" {\n engine = \"db2-se\"\n instance_class = \"db.m5.large\"\n}", "db2-se is not supported")]
     public void What_cannot_be_priced_is_named(string tf, string reason)
     {
         var r = Assert.Single(Run(tf).NotPriced);

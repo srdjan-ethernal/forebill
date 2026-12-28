@@ -76,5 +76,5 @@
     void Toggle(string k) { if (!_open.Remove(k)) _open.Add(k); }
     string Typed(string a, string k) => TypedUsage is not null && TypedUsage.TryGetValue((a, k), out var v) ? Forebill.Hcl.Evaluator.Text(v) : "";
     static decimal? Number(object? v) => decimal.TryParse(v as string, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) && d >= 0 ? d : null;
-    static UsageDefault? UsageLabel(ResourceCost r, string key) => UsageDefaults.All.GetValueOrDefault(r.Resource.Type == "aws_alb" ? "aws_lb" : r.Resource.Type)?.GetValueOrDefault(key);
+    static UsageDefault? UsageLabel(ResourceCost r, string key) => UsageDefaults.For(r.Resource.Type, key);
 }

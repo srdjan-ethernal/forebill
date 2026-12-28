@@ -24,7 +24,10 @@ public sealed partial class TerraformLoader
             if (l.TryParse(text, name) is { } body)
                 foreach (var a in body.Attributes.Values) values[a.Name] = Evaluator.Eval(a.Value, new Scope(), Frame.Empty);
         }
-        l.Module("", "", values, null, 0);
+        l.ReadManifests();
+        if (files.ContainsKey("terragrunt.hcl") && !files.Keys.Any(k => !k.Contains('/') && (k.EndsWith(".tf") || k.EndsWith(".tofu")))) l.Terragrunt(values);
+        else l.Module("", "", values, null, 0);
+        l.FinishRegions();
         if (l._project.Resources.Count == 0 && l._project.Diagnostics.Count == 0) l.Say(Severity.Warning, "no resources were found");
         return l._project;
     }
@@ -55,7 +58,7 @@ public sealed partial class TerraformLoader
     Scope Module(string dir, string path, Dictionary<string, object?> inputs, Dictionary<string, string>? parentRegions, int depth)
     {
         var scope = new Scope { ModulePath = path };
-        var bodies = _files.Where(f => f.Key.EndsWith(".tf") && (f.Key.Contains('/') ? f.Key[..f.Key.LastIndexOf('/')] : "") == dir)
+        var bodies = _files.Where(f => (f.Key.EndsWith(".tf") || f.Key.EndsWith(".tofu")) && (f.Key.Contains('/') ? f.Key[..f.Key.LastIndexOf('/')] : "") == dir)
             .OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => TryParse(f.Value, f.Key)).OfType<Body>().ToList();
         var blocks = bodies.SelectMany(b => b.Blocks).ToList();
 
@@ -74,6 +77,8 @@ public sealed partial class TerraformLoader
         }
 
         var regions = new Dictionary<string, string>(parentRegions ?? []);
+        foreach (var b in blocks.Where(b => b.Type == "provider" && b.Labels is ["google"] or ["google-beta"] && !b.Body.Attributes.ContainsKey("alias")))
+            if (b.Body.Attributes.TryGetValue("region", out var gr) && Evaluator.Eval(gr.Value, scope, Frame.Empty) is string google) regions["google"] = google;
         foreach (var b in blocks.Where(b => b.Type == "provider" && b.Labels is ["aws"]))
         {
             foreach (var dt in b.Body.Blocks.Where(x => x.Type == "default_tags"))
@@ -85,18 +90,20 @@ public sealed partial class TerraformLoader
             else { regions[alias] = _defaultRegion; Say(Severity.Warning, $"provider {alias} has no known region, {_defaultRegion} is used", b.Span); }
         }
 
+        scope.Region = regions.GetValueOrDefault("aws") ?? _defaultRegion;
+
         // A module that uses the output of another one is read after it.
         foreach (var b in InOrder(blocks.Where(b => b.Type == "module" && b.Labels.Count == 1).ToList()))
             foreach (var (key, frame) in Instances(b, scope, $"{path}module.{b.Labels[0]}"))
             {
                 string name = b.Labels[0], address = $"{path}module.{name}{key}";
                 var src = b.Body.Attributes.TryGetValue("source", out var sa) ? Evaluator.Eval(sa.Value, scope, Frame.Empty) as string : null;
-                if (src is null || !src.StartsWith('.')) { Say(Severity.Warning, $"module.{name} comes from {src ?? "an unknown source"} and is not in this estimate. Use a plan file to include it.", b.Span); continue; }
+                string? childDir = src is null ? null : src.StartsWith('.') ? Join(dir, src) : Remote(src, b.Body.Attributes.TryGetValue("version", out var va) ? Evaluator.Text(Evaluator.Eval(va.Value, scope, Frame.Empty)) : "", $"{path}module.{name}");
+                if (childDir is null) { if (src is not null) _project.MissingModules.Add((src, b.Body.Attributes.TryGetValue("version", out var vb) ? Evaluator.Text(Evaluator.Eval(vb.Value, scope, Frame.Empty)) : "")); Say(Severity.Warning, $"module.{name} comes from {src ?? "an unknown source"} and is not in this estimate. Run: forebill modules fetch, or terraform init, or use a plan file.", b.Span); continue; }
                 if (depth > 15) { Say(Severity.Error, "modules are nested too deep", b.Span); continue; }
-                string childDir = Join(dir, src);
-                if (!_files.Keys.Any(k => k.StartsWith(childDir + "/") && k.EndsWith(".tf"))) { Say(Severity.Warning, $"module.{name}: no .tf files in {src}, so it is not in this estimate", b.Span); continue; }
+                if (!_files.Keys.Any(k => k.StartsWith(childDir + "/") && (k.EndsWith(".tf") || k.EndsWith(".tofu")))) { Say(Severity.Warning, $"module.{name}: no .tf files in {src}, so it is not in this estimate", b.Span); continue; }
                 var args = b.Body.Attributes.Values.Where(a => a.Name is not ("source" or "version" or "count" or "for_each" or "providers" or "depends_on")).ToDictionary(a => a.Name, a => Evaluator.Eval(a.Value, scope, frame));
-                var pass = new Dictionary<string, string>(); if (regions.TryGetValue("aws", out var main)) pass["aws"] = main;
+                var pass = new Dictionary<string, string>(); if (regions.TryGetValue("aws", out var main)) pass["aws"] = main; if (regions.TryGetValue("google", out var gmain)) pass["google"] = gmain;
                 if (b.Body.Attributes.TryGetValue("providers", out var pa) && pa.Value is ObjectExpr po)
                     foreach (var (k, v) in po.Items) if (Dotted(k) is { } to && Dotted(v) is { } fromAlias && regions.TryGetValue(fromAlias, out var rr)) pass[to] = rr;
                 scope.Modules[name] = Module(childDir, address + ".", args, pass, depth + 1);
@@ -113,10 +120,94 @@ public sealed partial class TerraformLoader
                 if (region == "") { region = _defaultRegion; if (type.StartsWith("aws_")) Say(Severity.Warning, $"no provider region is set, {_defaultRegion} is used"); }
                 var res = new Resource { Address = $"{path}{type}.{b.Labels[1]}{key}", Type = type, Region = region, Values = [], Declared = b.Span };
                 Fill(b.Body, "", res.Values, res, scope, frame, b);
+                res.Region = RegionOf(type, res.Values, region, regions.GetValueOrDefault("google") ?? "");
                 _project.Resources.Add(res);
             }
         }
         return scope;
+    }
+
+    /// <summary>West Europe and westeurope are the same place.</summary>
+    public static string AzureName(string location) => location.Replace(" ", "").ToLowerInvariant();
+
+    public static string RegionOf(string type, Dictionary<string, object?> values, string aws, string google)
+    {
+        if (type.StartsWith("azurerm_")) return values.GetValueOrDefault("location") is string l ? AzureName(l) : "";
+        if (!type.StartsWith("google_")) return aws;
+        string where = (values.GetValueOrDefault("region") ?? values.GetValueOrDefault("zone") ?? values.GetValueOrDefault("location")) as string ?? google;
+        where = where.ToLowerInvariant();
+        return where.Split('-') is { Length: 3 } z ? z[0] + "-" + z[1] : where;
+    }
+
+    /// <summary>Parts of an Azure service have no location of their own. They are where the rest of the project is.</summary>
+    void FinishRegions() => FinishRegions(_project);
+    public static void FinishRegions(Project p)
+    {
+        foreach (var cloud in new[] { "azurerm_", "google_" })
+        {
+            var missing = p.Resources.Where(r => r.Region == "" && r.Type.StartsWith(cloud)).ToList(); if (missing.Count == 0) continue;
+            string where = p.Resources.Where(r => r.Region != "" && r.Type.StartsWith(cloud)).GroupBy(r => r.Region).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? (cloud == "azurerm_" ? "eastus" : "us-central1");
+            if (missing.Count == p.Resources.Count(r => r.Type.StartsWith(cloud)) && missing.Any(r => !Estimation.Estimator.IsKnownFree(r.Type))) p.Diagnostics.Add(new(Severity.Warning, $"no {(cloud == "azurerm_" ? "Azure location" : "Google Cloud region")} is known, {where} is used"));
+            foreach (var r in missing) r.Region = where;
+        }
+    }
+
+    readonly Dictionary<string, string> _remote = [];
+    /// <summary>Modules that "terraform init" or "forebill modules fetch" has already downloaded.</summary>
+    void ReadManifests()
+    {
+        foreach (var file in new[] { ".terraform/modules/modules.json", ".forebill/modules/modules.json" })
+        {
+            if (!_files.TryGetValue(file, out var text)) continue;
+            try
+            {
+                if (Tree.At(Tree.Json(text), "Modules") is not List<object?> list) continue;
+                foreach (var m in list)
+                    if (Tree.At(m, "Key") is string key && Tree.At(m, "Dir") is string folder) _remote.TryAdd(key, folder.Replace('\\', '/').TrimEnd('/'));
+            }
+            catch (System.Text.Json.JsonException) { Say(Severity.Warning, $"{file} is not valid and is ignored"); }
+        }
+    }
+    string? Remote(string source, string version, string address)
+    {
+        // Terraform names nested modules "vpc.subnets"; Forebill's own store uses source and version.
+        string key = string.Join('.', Resource.StripKeys(address).Split('.').Where((p, i) => i % 2 == 1));
+        return _remote.GetValueOrDefault(key) ?? _remote.GetValueOrDefault(source + "|" + version);
+    }
+
+    void Terragrunt(Dictionary<string, object?> values)
+    {
+        if (TryParse(_files["terragrunt.hcl"], "terragrunt.hcl") is not { } body) return;
+        var scope = new Scope { Region = _defaultRegion }; var bodies = new List<Body>();
+        foreach (var inc in body.Blocks.Where(b => b.Type == "include"))
+        {
+            // find_in_parent_folders() gives the closest file above; the command line reads those files too.
+            string? wanted = inc.Body.Attributes.TryGetValue("path", out var pa) ? pa.Value is Call { Name: "find_in_parent_folders" } call ? call.Args.Count > 0 ? Evaluator.Eval(call.Args[0], scope, Frame.Empty) as string : "terragrunt.hcl" : Evaluator.Eval(pa.Value, scope, Frame.Empty) as string : null;
+            string? found = wanted is null ? null : _files.Keys.Where(k => k == wanted || k.StartsWith("../") && k.Split('/')[^1] == wanted.Split('/')[^1] && k.Split('/').SkipLast(1).All(x => x == "..")).OrderBy(k => k.Length).FirstOrDefault();
+            if (found is null) { Say(Severity.Warning, $"the included file {wanted ?? "(not known)"} was not found", inc.Span); continue; }
+            if (TryParse(_files[found], found) is { } parent) bodies.Add(parent);
+        }
+        bodies.Add(body);
+        foreach (var b in bodies.SelectMany(b => b.Blocks))
+            if (b.Type == "locals") foreach (var a in b.Body.Attributes.Values) scope.Locals[a.Name] = a.Value;
+        var deps = new Dictionary<string, object?>();
+        foreach (var d in bodies.SelectMany(b => b.Blocks).Where(b => b.Type == "dependency" && b.Labels.Count == 1))
+            deps[d.Labels[0]] = new Dictionary<string, object?> { ["outputs"] = d.Body.Attributes.TryGetValue("mock_outputs", out var mock) ? Evaluator.Eval(mock.Value, scope, Frame.Empty) : new Unknown($"dependency {d.Labels[0]} is known only after apply") };
+        var frame = Frame.Empty.With(("dependency", deps));
+        string? source = null; Span at = default; var regions = new Dictionary<string, string>();
+        foreach (var b in bodies)
+        {
+            if (b.Attributes.TryGetValue("inputs", out var inputs) && Evaluator.Eval(inputs.Value, scope, frame) is Dictionary<string, object?> given) foreach (var (k, v) in given) values[k] = v;
+            foreach (var t in b.Blocks.Where(x => x.Type == "terraform")) if (t.Body.Attributes.TryGetValue("source", out var sa)) { source = Evaluator.Eval(sa.Value, scope, frame) as string; at = t.Span; }
+            foreach (var g in b.Blocks.Where(x => x.Type == "generate"))
+                if (g.Body.Attributes.TryGetValue("contents", out var ca) && Evaluator.Eval(ca.Value, scope, frame) is string contents && contents.Contains("provider") && TryParse(contents, "generated.tf") is { } made)
+                    foreach (var pr in made.Blocks.Where(x => x.Type == "provider" && x.Labels.Count == 1))
+                        if (pr.Body.Attributes.TryGetValue("region", out var ra) && Evaluator.Eval(ra.Value, scope, frame) is string region) regions[pr.Labels[0]] = region;
+        }
+        if (source is null) { Say(Severity.Warning, "this terragrunt.hcl names no module, so there is nothing to price", null); return; }
+        string? folder = source.StartsWith('.') ? Join("", source.Replace("//", "/")) : Remote(source, "", "module.");
+        if (folder is null || !_files.Keys.Any(k => k.StartsWith(folder + "/"))) { if (!source.StartsWith('.')) _project.MissingModules.Add((source, "")); Say(Severity.Warning, $"the module {source} is not here, so it is not in this estimate. Run: forebill modules fetch", at); return; }
+        Module(folder, "", values, regions, 1);
     }
 
     IEnumerable<Block> InOrder(List<Block> modules)

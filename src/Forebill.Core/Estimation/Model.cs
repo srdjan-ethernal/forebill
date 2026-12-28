@@ -56,4 +56,5 @@ public sealed class Estimate
     /// <summary>The lines whose assumption moves the total most, largest first.</summary>
     public IEnumerable<(ResourceCost Resource, Line Line)> Drivers => Resources.SelectMany(r => r.Lines.Select(l => (r, l))).Where(x => x.l.Cost.Spread > 0.005m).OrderByDescending(x => x.l.Cost.Spread);
     public string? PricesPublished => Resources.Where(r => r.Lines.Count > 0).Select(r => PriceBook.ForRegion(r.Resource.Region)?.Published).Min();
+    public string Clouds => string.Join(", ", Resources.Where(r => r.Lines.Count > 0).Select(r => Pricing.Clouds.Of(r.Resource.Region).Name()).Distinct());
 }

@@ -1,0 +1,81 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Forebill.Estimation;
+using Forebill.Pricing;
+
+namespace Forebill.Cli;
+
+/// <summary>Model Context Protocol over standard input and output, one JSON message on each line. The tools only read files.</summary>
+static class Mcp
+{
+    static JsonObject Tool(string name, string about, params (string Name, string Type, string About, bool Required)[] input) => new()
+    {
+        ["name"] = name, ["description"] = about, ["annotations"] = new JsonObject { ["readOnlyHint"] = true, ["openWorldHint"] = false },
+        ["inputSchema"] = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject(input.Select(i => KeyValuePair.Create<string, JsonNode?>(i.Name, new JsonObject { ["type"] = i.Type, ["description"] = i.About }))), ["required"] = new JsonArray([.. input.Where(i => i.Required).Select(i => (JsonNode)i.Name)]) },
+    };
+    static readonly (string, string, string, bool) PathInput = ("path", "string", "Folder with infrastructure code, or a plan, state or template file", true);
+    static readonly JsonArray Tools =
+    [
+        Tool("estimate", "Monthly cost of infrastructure code, with low, expected and high amounts, savings and broken rules. Use it after writing or changing Terraform, CloudFormation, Kubernetes or similar code.", PathInput, ("details", "boolean", "Show every price line with its SKU", false)),
+        Tool("diff", "What a change does to the monthly cost.", ("old", "string", "The old folder", true), ("new", "string", "The new folder", true)),
+        Tool("savings", "Cheaper settings for infrastructure code, with the exact edit and the risk of each.", PathInput),
+        Tool("fit_budget", "The least risky changes that bring the code under a monthly budget.", PathInput, ("budget", "number", "US dollars a month", true)),
+        Tool("find_price", "List prices with their SKU. Use it before choosing a machine or service instead of remembering a price.", ("text", "string", "Part of a price key, such as m7g.large, az/postgres or gcp/vm/e2", true), ("region", "string", "Such as us-east-1, westeurope or us-central1", true)),
+        Tool("compare_regions", "The cost of the same project in other regions.", PathInput),
+        Tool("limits", "The highest monthly bill that the code allows, and the parts without a limit.", PathInput),
+    ];
+
+    public static async Task<int> Run()
+    {
+        using var input = new StreamReader(Console.OpenStandardInput()); using var output = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true, NewLine = "\n" };
+        while (await input.ReadLineAsync() is { } line)
+        {
+            if (line.Trim() == "") continue;
+            JsonNode? id = null; JsonObject answer = new() { ["jsonrpc"] = "2.0" };
+            try
+            {
+                var q = JsonNode.Parse(line) as JsonObject ?? throw new JsonException("not an object"); id = q["id"]?.DeepClone(); string method = q["method"]?.GetValue<string>() ?? "";
+                if (id is null) continue;
+                JsonNode? result = method switch
+                {
+                    "initialize" => new JsonObject { ["protocolVersion"] = q["params"]?["protocolVersion"]?.GetValue<string>() ?? "2025-06-18", ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() }, ["serverInfo"] = new JsonObject { ["name"] = "forebill", ["version"] = typeof(Mcp).Assembly.GetName().Version?.ToString(3) } },
+                    "ping" => new JsonObject(), "tools/list" => new JsonObject { ["tools"] = Tools.DeepClone() },
+                    "tools/call" => Call(q["params"]?["name"]?.GetValue<string>() ?? "", q["params"]?["arguments"] as JsonObject ?? []), _ => null,
+                };
+                if (result is null) answer["error"] = new JsonObject { ["code"] = -32601, ["message"] = $"unknown method {method}" }; else answer["result"] = result;
+            }
+            catch (Exception e) when (e is JsonException or InvalidOperationException) { answer["error"] = new JsonObject { ["code"] = -32700, ["message"] = "the message could not be read" }; }
+            answer["id"] = id; await output.WriteLineAsync(answer.ToJsonString());
+        }
+        return 0;
+    }
+
+    static JsonObject Call(string name, JsonObject a)
+    {
+        string text; bool failed = false;
+        try
+        {
+            string S(string k) => a[k]?.GetValue<string>() ?? throw new UserError($"{k} is missing");
+            var o = new Options();
+            string Full(string path) { var s = Session.Open(path, o); Report.Use(s.Config); var f = Fixes.Find(s.Estimate, s.Config, s.Files); return Report.Text(s.Estimate, f, Policy.Check(s.Estimate, s.Config, null, f), null, a["details"]?.GetValue<bool>() ?? false); }
+            text = name switch
+            {
+                "estimate" => Full(S("path")),
+                "diff" => Diff(S("old"), S("new"), o),
+                "savings" => Savings(Session.Open(S("path"), o)),
+                "fit_budget" => Fit(Session.Open(S("path"), o), a["budget"]?.GetValue<decimal>() ?? throw new UserError("budget is missing")),
+                "find_price" => PriceBook.ForRegion(S("region")) is { } b ? string.Join("\n", b.All.Where(p => p.Key.Contains(S("text"), StringComparison.OrdinalIgnoreCase)).OrderBy(p => p.Key).Take(40).Select(p => $"{p.Key}: ${p.First} (SKU {p.Sku})").Append($"Published {b.Published}. For each unit: hour, GB-month or request.")) : throw new UserError($"there are no prices for {S("region")}. Shipped regions: {string.Join(", ", PriceBook.ShippedRegions)}"),
+                "compare_regions" => string.Join("\n", Analysis.Regions(Session.Open(S("path"), o).Project, new Config(), Region.All()).Select(r => $"{r.Region}: {Report.Usd(r.Total.Expected)}{(r.Missing > 0 ? $", {r.Missing} resources without a price" : "")}")),
+                "limits" => Limits(Session.Open(S("path"), o)), _ => throw new UserError($"unknown tool {name}"),
+            };
+        }
+        catch (Exception e) when (e is UserError or IOException or UnauthorizedAccessException or ArgumentException or FormatException or Hcl.HclException or InvalidOperationException) { text = e.Message; failed = true; }
+        return new() { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }), ["isError"] = failed };
+    }
+
+    static string Diff(string old, string now, Options o) { var s = Session.Open(now, o); Report.Use(s.Config); var d = Comparison.Of(Estimator.Run(Files.Load(old, s.Region, []).Project, s.Config), s.Estimate); return Report.Text(s.Estimate, [], Policy.Check(s.Estimate, s.Config, d), d, false); }
+    static string One(Fix f) => $"{Report.Usd(f.Saving.Expected)} a month, {f.Address}: {f.Title} [{f.Risk.ToString().ToLowerInvariant()}]. {f.Why} {string.Join("; ", f.Edits.Select(e => $"{e.File}:{e.Line} {(e.Old == "" ? "add" : e.Old + " ->")} {e.New.Trim()}"))}{f.Manual}";
+    static string Savings(Session s) => Fixes.Find(s.Estimate, s.Config, s.Files) is { Count: > 0 } f ? string.Join("\n", f.Select(One)) : "Nothing cheaper was found.";
+    static string Fit(Session s, decimal budget) { var r = Analysis.Fit(s.Estimate, s.Config, budget, s.Files); return $"{Report.Usd(r.Before)} -> {Report.Usd(r.After)} a month. {(r.Reached ? "The budget is met." : "The budget is not met.")}\n{string.Join("\n", r.Steps.Select(One))}"; }
+    static string Limits(Session s) { var (most, items) = Analysis.Exposure(s.Estimate); return $"At most {Report.Usd(most)} a month for the parts with a limit.\n" + string.Join("\n", items.Select(i => $"{i.Address}, {i.Name}: {(i.Most is { } m ? Report.Usd(m) : "no limit")}. {i.Why}")); }
+}

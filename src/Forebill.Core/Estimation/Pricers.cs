@@ -1,5 +1,6 @@
 using Forebill.Hcl;
 using Forebill.Loading;
+using Forebill.Pricing;
 
 namespace Forebill.Estimation;
 
@@ -12,7 +13,7 @@ public static partial class Estimator
         ["aws_db_instance"] = Database, ["aws_rds_cluster"] = AuroraCluster, ["aws_rds_cluster_instance"] = AuroraInstance,
         ["aws_elasticache_cluster"] = CacheCluster, ["aws_elasticache_replication_group"] = CacheGroup,
         ["aws_lambda_function"] = Lambda, ["aws_s3_bucket"] = Bucket, ["aws_dynamodb_table"] = Dynamo,
-        ["aws_eks_cluster"] = c => c.Add("Control plane", "hours", Hours, "eks/cluster", note: "Standard support. A Kubernetes version in extended support costs more."),
+        ["aws_eks_cluster"] = Eks,
         ["aws_eks_node_group"] = NodeGroup, ["aws_ecs_service"] = EcsService, ["aws_cloudwatch_log_group"] = LogGroup,
         ["aws_cloudwatch_metric_alarm"] = c => c.Add("Alarm", "alarms", 1, "cloudwatch/alarm"),
         ["aws_kms_key"] = c => { c.Add("Key", "keys", 1, "kms/key"); c.AddUsage("Requests", "requests", "requests_millions", "kms/requests", 1_000_000); },
@@ -23,7 +24,6 @@ public static partial class Estimator
         ["aws_vpc_endpoint"] = Endpoint, ["aws_route53_zone"] = c => c.Add("Hosted zone", "zones", 1, "route53/zone", note: "DNS queries are not included."),
         ["aws_opensearch_domain"] = OpenSearch,
     };
-    public static IReadOnlyCollection<string> SupportedTypes => Pricers.Keys;
 
     static void Compute(Context c, string type, Quantity instances, Basis basis, string? usageKey = null)
     {
@@ -32,6 +32,12 @@ public static partial class Estimator
         string family = type.Split('.')[0];
         if (family is "t3" or "t3a" or "t4g" && c.Has("ec2/credits/" + family) && c.Text("credit_specification.0.cpu_credits", "unlimited") == "unlimited")
             c.AddUsage("CPU credits above baseline", "vCPU-hours", "cpu_credit_hours", "ec2/credits/" + family);
+    }
+
+    static void SpotCompute(Context c, string type, Quantity n, Basis basis)
+    {
+        if (!c.Has("spot/ec2/linux/" + type)) { c.Note("There is no spot price for this type here, so the on-demand price is shown."); Compute(c, type, n, basis, "instances"); return; }
+        c.Add($"{type}, spot", "hours", n * Hours, "spot/ec2/linux/" + type, basis, "instances", "The average spot price of the last month. It changes with demand.");
     }
 
     static void Disk(Context c, Resource from, string at, string label, string typeName, string sizeName, decimal defaultSize, Quantity n, Basis basis, string defaultType = "gp2")
@@ -88,8 +94,8 @@ public static partial class Estimator
         var t = Template(c, "launch_template.0");
         string type = c.R.Get("instance_types.0") is string s ? s : t?.Get("instance_type") as string ?? "t3.medium";
         if (c.R.Get("instance_types") is Unknown u) throw new NotPricedException($"instance_types is not known: {u.Reason}");
-        if (c.Text("capacity_type", "ON_DEMAND") == "SPOT") c.Note("Spot nodes: the on-demand price is shown, so the real cost will be lower.");
-        Compute(c, type, q, basis, "instances");
+        if (c.Text("capacity_type", "ON_DEMAND") == "SPOT") SpotCompute(c, type, q, basis);
+        else Compute(c, type, q, basis, "instances");
         if (t?.Get("block_device_mappings.0.ebs") is not null) Disk(c, t, "block_device_mappings.0.ebs.0.", "Node disk", "volume_type", "volume_size", 20, q, basis);
         else c.Add("Node disk, gp2", "GB-month", q * c.Number("disk_size", 20), "ebs/storage/gp2", basis);
     }
@@ -128,24 +134,47 @@ public static partial class Estimator
     {
         var source = c.Project.Linked(c.R.Get("replicate_source_db")) ?? c.R;
         string engine = c.Need(source, "engine").ToLowerInvariant();
-        if (engine is not ("postgres" or "mysql" or "mariadb")) throw new NotPricedException($"engine {engine} is not supported yet");
+        if (engine is not ("postgres" or "mysql" or "mariadb" or "sqlserver-ex" or "sqlserver-web" or "sqlserver-se" or "sqlserver-ee" or "oracle-se2" or "oracle-ee")) throw new NotPricedException($"engine {engine} is not supported yet");
         string az = c.Flag("multi_az") ? "multi" : "single", type = c.Need("instance_class");
         c.Add($"{engine} {type}{(az == "multi" ? ", two zones" : "")}", "hours", Hours, $"rds/{engine}/{az}/{type}");
+        Extended(c, source, engine, type, az == "multi" ? 2 : 1);
         decimal size = c.Number(c.R.Get("allocated_storage") is null ? source : c.R, "allocated_storage", 0);
         if (size == 0) { c.Note("Storage size is not set, so storage is not included."); return; }
         string kind = c.Text("storage_type", c.R.Get("iops") is null ? "gp2" : "io1");
         decimal most = Math.Max(size, c.Number("max_allocated_storage", size));
         c.Add($"Storage, {kind}", "GB-month", new Quantity(size, size, most), $"rds/storage/{kind}/{az}", most > size ? Basis.Scaling : Basis.Code, note: most > size ? $"Storage may grow by itself to {most:0} GB." : null);
         if (kind is "io1" or "io2") c.Add("Provisioned IOPS", "IOPS-month", c.Number("iops", 1000), $"rds/iops/{kind}/{az}");
-        if (kind == "gp3") { decimal free = size >= 400 ? 12000 : 3000; c.Add($"IOPS above {free:0}", "IOPS-month", Math.Max(0, c.Number("iops", free) - free), $"rds/iops/gp3/{az}"); }
+        if (kind == "gp3") { decimal free = size >= 400 ? 12000 : 3000; c.Add($"IOPS above {free:0}", "IOPS-month", Math.Max(0, c.Number("iops", free) - free), $"rds/iops/gp3/{az}"); decimal speed = size >= 400 ? 500 : 125; c.Add($"Throughput above {speed:0} MB/s", "MB/s-month", Math.Max(0, c.Number("storage_throughput", speed) - speed), $"rds/throughput/gp3/{az}"); }
         c.AddUsage("Extra backup storage", "GB-month", "extra_backup_gb", "rds/backup");
+    }
+
+    /// <summary>AWS adds a charge for each vCPU once a database version is past its end of standard support.</summary>
+    static void Extended(Context c, Resource source, string engine, string type, int copies)
+    {
+        string version = source.Get("engine_version") as string ?? c.R.Get("engine_version") as string ?? "";
+        if (Lifecycle.Find(engine, version) is not { } life) return;
+        if (life.Ends > c.Config.Today) { if (life.Ends < c.Config.Today.AddMonths(12)) c.Note($"{life.Name} leaves standard support on {life.Ends:yyyy-MM-dd}. After that AWS adds a charge for each vCPU."); return; }
+        if (Lifecycle.Cpus(type) is not { } cpus) { c.Note($"{life.Name} is past its standard support. AWS adds a charge for each vCPU that is not included here."); return; }
+        // The third year costs twice as much. A version whose support has not ended yet is not in the price list, so its predecessor stands in.
+        bool third = c.Config.Today > life.Ends.AddYears(2); string lead = third ? "rds/extended/yr3/" : "rds/extended/", name = life.PriceKey["rds/extended/".Length..];
+        string? key = new[] { name }.Concat(Lifecycle.All.Where(v => v.Engine == engine).OrderByDescending(v => v.Ends).Select(v => v.PriceKey["rds/extended/".Length..])).Select(n => lead + n).FirstOrDefault(c.Has);
+        if (key is null) { c.Note($"{life.Name} is past its standard support, but there is no price for the extra charge."); return; }
+        c.Add($"Extended support for {life.Name}{(third ? ", third year" : "")}", "vCPU-hours", Hours * cpus * copies, key, note: $"Standard support ended on {life.Ends:yyyy-MM-dd}. Upgrading the database removes this charge.");
+    }
+
+    static void Eks(Context c)
+    {
+        c.Add("Control plane", "hours", Hours, "eks/cluster");
+        if (c.R.Get("version") is not { } v || Lifecycle.Find("eks", Evaluator.Text(v)) is not { } life) return;
+        if (life.Ends > c.Config.Today) { if (life.Ends < c.Config.Today.AddMonths(12)) c.Note($"{life.Name} leaves standard support on {life.Ends:yyyy-MM-dd}. After that the control plane costs six times as much."); }
+        else if (c.Text("upgrade_policy.0.support_type", "EXTENDED") == "EXTENDED") c.Add($"Extended support for {life.Name}", "hours", Hours, "eks/extended", note: $"Standard support ended on {life.Ends:yyyy-MM-dd}. Upgrading removes this charge.");
     }
 
     static void AuroraCluster(Context c)
     {
         string engine = c.Text("engine", "aurora-mysql");
         if (!engine.StartsWith("aurora")) throw new NotPricedException($"a Multi-AZ cluster with engine {engine} is not supported yet");
-        if (c.Text("storage_type", "") == "aurora-iopt1") throw new NotPricedException("I/O-Optimized storage is not supported yet");
+        if (c.Text("storage_type", "") == "aurora-iopt1") { c.AddUsage("Storage, I/O-Optimized", "GB-month", "storage_gb", "aurora/storage-iopt"); return; }
         c.AddUsage("Storage", "GB-month", "storage_gb", "aurora/storage");
         c.AddUsage("Storage requests", "requests", "io_millions", "aurora/io", 1_000_000);
     }
@@ -155,11 +184,12 @@ public static partial class Estimator
         var cluster = c.Project.Linked(c.R.Get("cluster_identifier"));
         string engine = c.R.Get("engine") is string e ? e : cluster?.Get("engine") as string ?? "aurora-mysql";
         string type = c.Need("instance_class");
-        if (type != "db.serverless") { c.Add($"{engine} {type}", "hours", Hours, $"rds/{engine}/single/{type}"); return; }
-        if (c.Config.UsageOf(c.R, "acu") is { } acu) { c.Add("Serverless capacity", "ACU-hours", acu * Hours, "aurora/acu", Basis.Given, "acu"); return; }
+        bool fast = cluster?.Get("storage_type") is "aurora-iopt1"; string acuKey = fast ? "aurora/acu-iopt" : "aurora/acu";
+        if (type != "db.serverless") { c.Add($"{engine} {type}{(fast ? ", I/O-Optimized" : "")}", "hours", Hours, $"rds/{engine}/{(fast ? "iopt" : "single")}/{type}"); Extended(c, cluster ?? c.R, engine, type, 1); return; }
+        if (c.Config.UsageOf(c.R, "acu") is { } acu) { c.Add("Serverless capacity", "ACU-hours", acu * Hours, acuKey, Basis.Given, "acu"); return; }
         if (cluster?.Get("serverlessv2_scaling_configuration.0") is null) throw new NotPricedException("the scaling limits of its cluster were not found");
         decimal lo = c.Number(cluster, "serverlessv2_scaling_configuration.0.min_capacity", 0.5m), hi = c.Number(cluster, "serverlessv2_scaling_configuration.0.max_capacity", 1);
-        c.Add("Serverless capacity", "ACU-hours", new Quantity(lo, lo + (hi - lo) / 4, hi) * Hours, "aurora/acu", Basis.Scaling, "acu", "Expected is one quarter of the way from the minimum to the maximum.");
+        c.Add("Serverless capacity", "ACU-hours", new Quantity(lo, lo + (hi - lo) / 4, hi) * Hours, acuKey, Basis.Scaling, "acu", "Expected is one quarter of the way from the minimum to the maximum.");
     }
 
     static void CacheCluster(Context c)
@@ -204,11 +234,13 @@ public static partial class Estimator
         }
         else
         {
+            if (c.Project.Resources.Any(x => x.Type == "aws_appautoscaling_target" && x.Get("service_namespace") is "dynamodb" && x.Get("resource_id") is Unknown u && u.Ref == c.R.Declaration)) c.Note("This table scales by itself. The capacity in the code is priced.");
             decimal read = c.Number("read_capacity", 1), write = c.Number("write_capacity", 1);
             for (int i = 0; i < c.Count("global_secondary_index"); i++) { read += c.Number($"global_secondary_index.{i}.read_capacity", 1); write += c.Number($"global_secondary_index.{i}.write_capacity", 1); }
             c.Add("Read capacity", "RCU-hours", read * Hours, "dynamodb/rcu"); c.Add("Write capacity", "WCU-hours", write * Hours, "dynamodb/wcu");
         }
         c.AddUsage("Storage", "GB-month", "storage_gb", "dynamodb/storage");
+        if (c.Flag("point_in_time_recovery.0.enabled")) c.AddUsage("Point-in-time backup", "GB-month", "storage_gb", "dynamodb/pitr");
     }
 
     static void EcsService(Context c)
