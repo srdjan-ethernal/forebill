@@ -113,6 +113,8 @@ public static class PriceBookBuilder
             if (usage.StartsWith("Global-", StringComparison.Ordinal) && !Global.Contains(service)) continue;
             if (!Global.Contains(service)) usage = StripRegion(usage, region);
             if (Map(service, usage, C, out decimal divide) is not { } key) continue;
+            // Some price lists write db.m5.2xl for the type that everything else calls db.m5.2xlarge.
+            key = System.Text.RegularExpressions.Regex.Replace(key, @"\.(\d*)xl$", ".$1xlarge");
             if (reserved) { if (!(key.StartsWith("ec2/linux/") || key.StartsWith("rds/") && !key.StartsWith("rds/storage") || key.StartsWith("cache/"))) continue; key = "ri1/" + key; }
             if (!decimal.TryParse(C("PricePerUnit"), NumberStyles.Float, CultureInfo.InvariantCulture, out var price)) continue;
             decimal.TryParse(C("StartingRange"), NumberStyles.Float, CultureInfo.InvariantCulture, out var from);

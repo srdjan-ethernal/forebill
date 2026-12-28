@@ -54,4 +54,17 @@ public class NextTests
         Assert.Equal(now, Estimator.Run(p, c).Total.Expected);
         Assert.Throws<ArgumentException>(() => Analysis.Try(p, c, ["aws_instance.api.instance_type=m5.large"])); Assert.Throws<ArgumentException>(() => Analysis.Try(p, c, ["oops"]));
     }
+
+    [Fact]
+    public void Large_databases_have_a_price_in_every_region()
+    {
+        foreach (var region in new[] { "us-east-1", "us-east-2", "us-west-2", "eu-central-1", "eu-west-1", "eu-north-1" })
+        {
+            var book = PriceBook.ForRegion(region)!;
+            Assert.DoesNotContain(book.All, p => System.Text.RegularExpressions.Regex.IsMatch(p.Key, @"\.\d*xl$"));
+            foreach (var type in new[] { "db.m6g", "db.r6g" }) foreach (var kind in new[] { "single", "multi" })
+                Assert.Equal((double)book.Find($"rds/postgres/{kind}/{type}.large")!.First * 2, (double)book.Find($"rds/postgres/{kind}/{type}.xlarge")!.First, 2);
+        }
+        Assert.Equal(730 * 0.424m + 100 * P("rds/storage/gp3/single"), Estimator.Run(Load(Res("aws_db_instance", "x", "engine = \"postgres\"\nengine_version = \"16.4\"\ninstance_class = \"db.m5.xlarge\"\nallocated_storage = 100\nstorage_type = \"gp3\"")), new Config()).Total.Low);
+    }
 }
