@@ -1,14 +1,13 @@
 """The explainer film: python make.py say | sheet | film
-Needs Windows for the voice, plus: pip install playwright imageio-ffmpeg. Results go to out/."""
-import wave,json,sys,subprocess,base64,os
+Needs: pip install playwright imageio-ffmpeg. The voice comes from series/say.py; "say <work folder>" copies its lines. Results go to out/."""
+import wave,json,sys,subprocess,base64,os,shutil
 from concurrent.futures import ProcessPoolExecutor
 import imageio_ffmpeg
 FF=imageio_ffmpeg.get_ffmpeg_exe(); H=os.path.dirname(os.path.abspath(__file__)).replace('\\','/'); O=H+'/out'; FPS=30; K=4
 L=[l.strip().split('|',1) for l in open(H+'/lines.txt',encoding='utf-8') if '|' in l]
 def say():
-    os.makedirs(O,exist_ok=True); fix=lambda s:s.replace('Forebill','Fourbill').replace('AWS','A W S')
-    json.dump([dict(f=f'{O}/{k}.wav',s=fix(s)) for k,s in L],open(O+'/say.json','w',encoding='utf-8'))
-    subprocess.run(['powershell','-NoProfile','-Command',"Add-Type -AssemblyName System.Speech;$v=New-Object System.Speech.Synthesis.SpeechSynthesizer;$v.SelectVoice('Microsoft Zira Desktop');foreach($j in (Get-Content -Raw -Encoding UTF8 '"+O+"/say.json'|ConvertFrom-Json)){$v.SetOutputToWaveFile($j.f);$v.Speak($j.s)};$v.Dispose()"],check=True)
+    os.makedirs(O,exist_ok=True)
+    for k,_ in L: shutil.copyfile(f'{sys.argv[2]}/audio/main-{k}.wav',f'{O}/{k}.wav')
 def timing():
     t=.6; T={}; prev=''; srt=''; f=lambda s:'%02d:%02d:%02d,%03d'%(s//3600,s//60%60,s%60,s%1*1000)
     for i,(k,s) in enumerate(L):

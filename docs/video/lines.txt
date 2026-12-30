@@ -7,5 +7,6 @@ c3|Each price has the product code from the cloud provider, so you can check it.
 d1|It finds cheaper settings, writes them into the code, and prices the code again.
 d2|Set a budget, and a change that breaks it is stopped in the pull request.
 e1|It also looks ahead. This is the bill with ten times the traffic.
+e2|You can ask in plain words. A small model on your own computer picks the command. The amounts still come from the price list.
 f1|It reads code for AWS, Azure, Google Cloud and Kubernetes. If it has no price for something, it says so.
 g1|Forebill. No account, and your code stays on your computer.

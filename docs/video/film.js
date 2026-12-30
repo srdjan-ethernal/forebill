@@ -62,15 +62,21 @@ function scenes(){
         show('d2',1.5,()=>{box(160,625,1600,140,RED);txt('Blocked: $255.55 over the budget',200,714,56,{...C,c:'#fff'})});
     });
     // Ten times the traffic
-    scene('e1','f1',()=>{
+    scene('e1','e2',()=>{
         txt('The same code, more traffic',110,190,76,{...C,c:'#fff'});
         [['Today',1149],['× 2',1493],['× 5',1886],['× 10',2237]].forEach(([n,v],i)=>{const h=v/2237*500*on('e1',.5+i*.55,.7),x=210+i*400;box(x,830-h,250,h,i==3?'#fff':MAYBE);txt(n,x+125,885,44,{c:PALE,a:'center'});alpha(on('e1',.9+i*.55),()=>txt('$'+v.toLocaleString('en-US'),x+125,808-h,54,{...MB,c:'#fff',a:'center'}))});
         box(110,830,1700,4,PALE);
     });
+    // A question in plain words
+    scene('e2','f1',()=>{
+        txt('Ask in plain words',110,190,76,{...C,c:'#fff'});box(110,270,1700,560,'#fff');txt('Is Ireland cheaper?',160,365,60,{w:600});
+        show('e2',1.7,()=>{box(160,410,1600,84,STRIPE);txt('> forebill regions shop',190,467,42,MB)});
+        [['Frankfurt, now','$1,149'],['Ireland','$1,068'],['Difference','−$81.20']].forEach(([n,v],i)=>show('e2',4.2+i*.4,()=>{const y=590+i*88;txt(n,190,y,46,i==2?{w:600}:{});txt(v,1730,y,50,{...(i==2?MB:M),a:'right',c:i==2?GREEN:INK})}));
+    });
     // What it reads
     scene('f1','g1',()=>{
         ['AWS','Azure','Google Cloud','Kubernetes'].forEach((s,i)=>show('f1',.8+i*.55,()=>txt(s,110,250+i*125,110,{...C,c:'#fff'})));
-        const at=len('f1')*.6;show('f1',at,()=>{paper(1010,150,800,420);txt('Not in this total',1090,250,48,{w:600});txt('aws_msk_connector.events',1090,340,36,M);txt('No price for this type yet',1090,405,36,{c:SOFT})});
+        const at=len('f1')*.6;show('f1',at,()=>{paper(1010,150,800,420);txt('Not in this total',1090,250,48,{w:600});txt('aws_mskconnect_connector.events',1090,340,36,M);txt('No price for this type yet',1090,405,36,{c:SOFT})});
         show('f1',at+.4,()=>txt('Nothing is left out in silence',1010,665,52,{...C,c:PALE}));
     });
     // The name

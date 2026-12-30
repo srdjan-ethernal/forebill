@@ -2,7 +2,7 @@
 
 What infrastructure code costs each month, before you apply it. For AWS, Azure, Google Cloud and Kubernetes.
 
-Try it in the browser: https://srdjan-ethernal.github.io/forebill/ (with a 69-second film)
+Try it in the browser: https://srdjan-ethernal.github.io/forebill/ (with a one-minute film)
 
 - **A range, not one number.** What the code fixes is certain. What depends on traffic has a low, expected and high amount, and says where the assumption comes from.
 - **Every price can be checked.** Each line shows quantity, unit price and the SKU of the provider.
