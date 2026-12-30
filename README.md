@@ -1,9 +1,10 @@
 # Forebill
 
-What infrastructure code costs each month, before you apply it. For AWS, Azure, Google Cloud and Kubernetes.
+AI-first cloud cost estimation: what infrastructure code costs each month, before you apply it. For AWS, Azure, Google Cloud and Kubernetes.
 
 Try it in the browser: https://srdjan-ethernal.github.io/forebill/ (with a one-minute film)
 
+- **AI first.** Ask in plain words. A language model on your own computer picks the command, and the amounts come from the price lists. The model is not a public download yet.
 - **A range, not one number.** What the code fixes is certain. What depends on traffic has a low, expected and high amount, and says where the assumption comes from.
 - **Every price can be checked.** Each line shows quantity, unit price and the SKU of the provider.
 - **Savings change the code.** 26 kinds of savings. The changed code is priced again, so the saving is calculated and not a rule of thumb.

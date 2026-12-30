@@ -4,7 +4,7 @@
 <section class="hero">
     <div class="say">
         <h1 tabindex="-1">Know the cloud bill before you apply</h1>
-        <p>Forebill reads infrastructure code for AWS, Azure, Google Cloud and Kubernetes and prices it with list prices. You see what is certain, what depends on traffic, and which line to change to pay less.</p>
+        <p><b>AI-first cloud cost estimation.</b> Forebill reads infrastructure code for AWS, Azure, Google Cloud and Kubernetes and prices it with list prices. You see what is certain, what depends on traffic, and which line to change to pay less.</p>
         <p class="go"><a class="btn main" href="estimate">Price your code</a> <span>Free, no account. The code stays in your browser.</span></p>
         <div class="demo">
             <p>The example shop, each month</p>
@@ -19,6 +19,31 @@
 <section class="band film">
     <h2>See it in one minute</h2>
     <video controls preload="none" poster="video/poster.jpg" width="1920" height="1080" src="video/forebill.mp4"></video>
+</section>
+
+<section class="band" id="ai">
+    <h2>AI first: ask, and it finds the answer</h2>
+    <p class="lead">Ask about the bill in plain words. Our own language model picks the right command, and the price lists give the amounts. The model never makes up a price.</p>
+    <div class="cols">
+        <div>
+            <h3>It runs on your computer</h3>
+            <p>The model is small enough for a normal PC. Your question and your code are not sent to an AI service.</p>
+            <h3>It knows its job</h3>
+            <p>You see the command it chose, so you can check it or run it again. A question that is not about the cost of the project gets no guess.</p>
+            <h3>It works with your AI assistant</h3>
+            <p>Assistants can ask Forebill for prices through MCP before they suggest a change.</p>
+            <p><small>Questions work on the command line, not in this browser version. The model is not a public download yet.</small></p>
+        </div>
+        <pre><code>$ forebill ask shop "how do I get under 1000 dollars a month"
+
+&gt; forebill fit shop --budget 1000
+
+  $54.31 a month  Redis to Valkey
+  $37.67 a month  m5.large to m7g.large
+  $59.50 a month  Remove a disk that nothing uses
+
+$1,149 -&gt; $997.68 a month. This meets the budget.</code></pre>
+    </div>
 </section>
 
 <section class="band">
