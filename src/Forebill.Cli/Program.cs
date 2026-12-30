@@ -36,6 +36,9 @@ const string Help = """
       limits <path>                   the highest bill that the code allows
       calendar <path>                 price rises that are already known
 
+    Ask
+      ask <path> "<question>"         a language model on this computer chooses the command
+
     Set up
       init <folder>                   write a forebill.hcl to start from
       learn <path> --bill <file.csv>  usage and discounts from a real AWS or FOCUS bill
@@ -66,7 +69,8 @@ const string Help = """
       --untrusted         ignore forebill.hcl in the folder, for code from strangers
 
     Prices ship with the program. Only "prices update", "modules fetch", "comment"
-    and "notify" use the network.
+    and "notify" use the network. "ask" uses the server in FOREBILL_MODEL,
+    by default http://127.0.0.1:8080 on this computer.
     """;
 
 Console.OutputEncoding = new UTF8Encoding(false);
@@ -95,6 +99,15 @@ static async Task<int> Execute(string[] args)
         case "modules" when paths is ["fetch", var folder]: return await Modules.Fetch(folder, Session.Settings(folder, o).DefaultRegion ?? (o.Region == "" ? "us-east-1" : o.Region), o.VarFiles);
         case "init": return Init(paths, o);
         case "dashboard": return Output(Dashboard.Build(paths.Count == 0 ? "." : paths[0], o), o with { Out = o.Out ?? "forebill-dashboard.html" });
+    }
+    if (command == "ask")
+    {
+        if (paths.Count < 2) throw new UserError("ask needs a folder and a question");
+        var project = Session.Open(paths[0], o); string context = Ask.Describe(project); if (o.Details) Console.WriteLine(context + "\n");
+        var (chosen, say) = await Ask.Choose(paths[0], context, string.Join(' ', paths.Skip(1)));
+        if (chosen is null) { Console.WriteLine(say); return 0; }
+        if (chosen[0] != "prices") chosen = [.. chosen, .. o.Untrusted ? ["--untrusted"] : Array.Empty<string>(), .. o.Config is { } file ? ["--config", file] : Array.Empty<string>(), .. o.Region != "" ? ["--region", o.Region] : Array.Empty<string>(), .. o.Currency is { } money ? ["--currency", money] : Array.Empty<string>(), .. o.VarFiles.SelectMany(v => new[] { "--var-file", v })];
+        Console.WriteLine($"> forebill {string.Join(' ', chosen.Select(x => x.Contains(' ') ? $"\"{x}\"" : x))}\n"); return await Execute(chosen);
     }
     if (paths.Count == 0) throw new UserError($"{command} needs a folder or a file. Try --help");
 
@@ -160,7 +173,7 @@ static async Task<int> Execute(string[] args)
             string text = Table(["value", "low", "expected", "high", "change"], trials.Select(t => new[] { t.Label, Report.Usd(t.Estimate.Total.Low), Report.Usd(t.Estimate.Total.Expected), Report.Usd(t.Estimate.Total.High), t.Estimate.NotPriced.Count() > missing ? "no price" : Report.Signed(t.Estimate.Total.Expected - now) }).Prepend(["now", Report.Usd(s.Estimate.Total.Low), Report.Usd(now), Report.Usd(s.Estimate.Total.High), ""]));
             var before = s.Estimate.NotPriced.Select(r => r.Resource.Address).ToHashSet();
             foreach (var t in trials) if (t.Estimate.NotPriced.FirstOrDefault(r => !before.Contains(r.Resource.Address)) is { } bad) text += $"\n{t.Label}: {bad.Resource.Address} has no price. {bad.Reason}\n";
-            if (trials.All(t => t.Estimate.Total == s.Estimate.Total)) text += "\nNothing changed. Check the name of the setting.\n";
+            if (trials.All(t => t.Estimate.Total == s.Estimate.Total)) text += "\nNothing changed. The code may already say this, or the price is the same. If not, check the name of the setting.\n";
             return Output(text + "\nThe code was not changed.\n", o);
         }
         case "regions":

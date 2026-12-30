@@ -36,6 +36,7 @@ dotnet test tests/Forebill.Tests
 | `commit` | Which one-year commitments make sense? Only machines that run at the lowest point count |
 | `regions` | What would it cost elsewhere? |
 | `try --set aws_instance.web.instance_type=m7g.large,m7i.large` | What would other values cost? The code stays as it is |
+| `ask ./infra "is Ireland cheaper"` | A language model on your own computer chooses the command. The amounts come from the price lists. The model is not part of this repository |
 | `forecast --growth 5` | What will each of the next 12 months cost, and when is the budget passed? |
 | `grow --users 10000` | What happens at 2, 5, 10 and 100 times the traffic? |
 | `limits` | How high can the bill go, and what has no limit? |
