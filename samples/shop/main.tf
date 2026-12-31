@@ -97,6 +97,7 @@ resource "aws_lambda_function" "resize" {
   function_name = "resize-images"
   runtime       = "python3.13"
   handler       = "main.handler"
+  filename      = "resize.zip"
   role          = "arn:aws:iam::123456789012:role/resize"
   memory_size   = 1024
   timeout       = 30

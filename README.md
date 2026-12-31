@@ -77,7 +77,7 @@ Exit codes: 0 fine, 1 the input could not be read, 2 a rule blocks the change.
 - **AI assistants.** `forebill mcp` is an MCP server. In Claude Code: `claude mcp add forebill -- forebill mcp`. This repository is also a Claude Code plugin with a skill.
 - **Editors.** `forebill lsp` is a language server: the cost above each resource, details on hover, and savings as quick fixes. A small VS Code extension is in `editors/vscode`.
 
-Tested on this machine: the command line, the website, the MCP server and the language server. Not run yet on the real services: the GitHub action, the other pipelines, the container image, the release workflow and the VS Code extension.
+Tested on this machine: the command line, the website, the MCP server and the language server. The code that Forebill writes passes `terraform validate` in eight test projects (2026-12-31, Terraform 1.17.3 with the AWS 6.75, Azure 5.16 and Google 8.12 providers). It has not been applied to a real cloud account. Not run yet on the real services: the GitHub action, the other pipelines, the container image, the release workflow and the VS Code extension.
 
 ## forebill.hcl
 
