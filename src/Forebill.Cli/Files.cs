@@ -35,6 +35,13 @@ static class Files
         if (Directory.Exists(Path.Combine(path, ".azure-pipelines"))) Walk(Path.Combine(path, ".azure-pipelines"), ".azure-pipelines/", true);
         foreach (var dir in new[] { ".terraform/modules", ".forebill/modules" })
             if (Directory.Exists(Path.Combine(path, dir))) Walk(Path.Combine(path, dir), dir + "/", true);
+        // In a repository with several programs the lock file often stands at the top.
+        if (files.Keys.Any(k => k.EndsWith("package.json")) && !File.Exists(Path.Combine(path, ".git")) && !Directory.Exists(Path.Combine(path, ".git")))
+        {
+            var found = new List<string>(); string up = ""; bool git = false;
+            for (var at = new DirectoryInfo(Path.GetFullPath(path)).Parent; at is not null && !git; at = at.Parent) { up += "../"; found.AddRange(at.EnumerateFiles().Where(f => Estimation.Fixes.IsLock(f.Name)).Select(f => up + f.Name)); git = Directory.Exists(Path.Combine(at.FullName, ".git")) || File.Exists(Path.Combine(at.FullName, ".git")); }
+            if (git) foreach (var f in found) files[f] = "";
+        }
         // Terragrunt looks for shared settings in the folders above.
         if (files.ContainsKey("terragrunt.hcl"))
         {
@@ -59,7 +66,8 @@ static class Files
         void Add(string full, string name)
         {
             var info = new FileInfo(full);
-            if (info.LinkTarget is not null || info.Length > 30_000_000) return;
+            if (info.LinkTarget is not null) return; if (Estimation.Fixes.IsLock(name)) { files[name] = ""; return; }
+            if (info.Length > 30_000_000) return;
             // Folders with generated documentation can hold thousands of pages. They must not stop the reading of the code.
             if (Estimation.Fixes.IsPage(name) && (info.Length > 1_000_000 || info.Name.StartsWith("forebill-") || pages++ >= 200)) return;
             if (Estimation.Fixes.IsText(name) && info.Length > 2_000_000) return;

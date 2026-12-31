@@ -47,7 +47,6 @@ public static partial class Fixes
     {
         void Put(string check, string title, string why, Risk risk, string manual) => tell(path, check, title, why, risk, [], manual);
         static string Clean(string name) => name.Trim('"', '`', '[', ']').Split('.')[^1].Trim('"', '`', '[', ']').ToLowerInvariant();
-        static string List(IEnumerable<string> names) { var l = names.Distinct().ToList(); return string.Join(", ", l.Take(4)) + (l.Count > 4 ? $" and {l.Count - 4} more" : ""); }
         const string name = @"((?:[""`\[]?\w+[""`\]]?\.)?[""`\[]?\w+[""`\]]?)";
         var steps = (kind == Database.SqlServer ? Regex.Replace(sql, @"^\s*go\s*$", ";", Ro | RegexOptions.Multiline, Limit) : sql).Split(';').Select(s => Regex.Replace(s, @"\s+", " ", RegexOptions.None, Limit).Trim()).Where(s => s != "").ToList();
         List<string> Of(string pattern, Func<string, bool>? also = null) => [.. steps.Select(s => (s, m: Regex.Match(s, pattern, Ro, Limit))).Where(x => x.m.Success && (also is null || also(x.s))).Select(x => Clean(x.m.Groups[1].Value))];

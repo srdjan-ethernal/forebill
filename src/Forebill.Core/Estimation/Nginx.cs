@@ -69,7 +69,6 @@ public static partial class Fixes
             void Put(string check, string title, string why, Risk risk, List<Edit> edits, string? manual) => tell(path, check, title, why, risk, edits, manual);
             Edit At(int start, int end, string to) => new(path, text[..start].Count(c => c == '\n') + 1, start, end, text[start..end], to);
             static string Name(Directive s) => s.Near("server_name")?.Args.FirstOrDefault(a => a.Text is not ("_" or ""))?.Text ?? "the site";
-            static string List(IEnumerable<string> names) { var l = names.Distinct().ToList(); return string.Join(", ", l.Take(4)) + (l.Count > 4 ? $" and {l.Count - 4} more" : ""); }
             // The first lines of a block, with the indent that the block already uses. Null when something else stands behind the bracket.
             Edit? Into(Directive block, string lines)
             {

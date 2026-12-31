@@ -4,7 +4,10 @@ window.forebill = {
         const input = document.getElementById(id), out = [];
         for (const f of input.files) {
             const path = f.webkitRelativePath ? f.webkitRelativePath.split('/').slice(1).join('/') : f.name;
-            const other = /\.html?$|(^|\/)(Dockerfile|Containerfile)(\.[^/]*)?$|\.Dockerfile$|\.dockerignore$|\.github\/workflows\/[^/]+\.ya?ml$|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)azure-pipelines[^/]*\.ya?ml$|\.azure-pipelines\/.+\.ya?ml$|(^|\/)(docker-)?compose([.-][^/]*)?\.ya?ml$|\.sql$|nginx.*\.conf(\.template)?$|(^|\/)(default\.conf|conf\.d\/.*\.conf)(\.template)?$|\.nginx$|(^|\/)sites-(available|enabled)\/[^/]+$/i.test(path);
+            const other = /\.html?$|(^|\/)appsettings(\.[\w-]+)?\.json$|(^|\/)package\.json$|(^|\/)requirements[\w.-]*\.txt$|(^|\/)(Dockerfile|Containerfile)(\.[^/]*)?$|\.Dockerfile$|\.dockerignore$|\.github\/workflows\/[^/]+\.ya?ml$|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)azure-pipelines[^/]*\.ya?ml$|\.azure-pipelines\/.+\.ya?ml$|(^|\/)(docker-)?compose([.-][^/]*)?\.ya?ml$|\.sql$|nginx.*\.conf(\.template)?$|(^|\/)(default\.conf|conf\.d\/.*\.conf)(\.template)?$|\.nginx$|(^|\/)sites-(available|enabled)\/[^/]+$/i.test(path);
+            if (/(^|\/)(node_modules|\.git)\//.test(path)) continue;
+            // Only the presence of a lock file counts.
+            if (/(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/.test(path)) { out.push({ path, text: '' }); continue; }
             if (other && f.size > 1e6 || !other && !/\.(tf|tofu|tfvars|tfstate|hcl|json|ya?ml|template)$/.test(path) || /(^|\/)(node_modules|\.git)\//.test(path) || /(package-lock\.json|\.lock\.hcl)$/.test(path) || f.size > 20e6) continue;
             const text = await f.text();
             if (!other && /\.(json|ya?ml|template)$/.test(path) && !/resource_changes|terraform_version|format_version|AWS::|deploymentTemplate|urn:pulumi:|apiVersion|"Modules"/i.test(text)) continue;

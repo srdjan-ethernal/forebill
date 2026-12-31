@@ -11,7 +11,7 @@ public static partial class Fixes
     static readonly Regex ComposeName = new(@"^(docker-)?compose([.-][^/]*)?\.ya?ml$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
     public static bool IsCompose(string path) => ComposeName.IsMatch(path.Split('/')[^1]);
     /// <summary>Files that are checked as text. They have no price of their own.</summary>
-    public static bool IsText(string path) => IsPage(path) || IsDockerfile(path) || IsPipeline(path) || IsCompose(path) || IsNginx(path) || IsMigration(path);
+    public static bool IsText(string path) => IsPage(path) || IsDockerfile(path) || IsPipeline(path) || IsCompose(path) || IsNginx(path) || IsMigration(path) || IsSettings(path) || IsPackages(path);
 
     static readonly Dictionary<int, string> DataPorts = new() { [5432] = "PostgreSQL", [3306] = "MySQL", [1433] = "SQL Server", [27017] = "MongoDB", [6379] = "Redis", [9200] = "Elasticsearch", [11211] = "Memcached", [5672] = "RabbitMQ", [15672] = "the RabbitMQ console", [2375] = "Docker" };
 
@@ -20,7 +20,6 @@ public static partial class Fixes
         var y = new YamlStream(); try { y.Load(new StringReader(text)); } catch (Exception e) when (e is YamlException or ArgumentException) { return; }
         if (y.Documents.Count != 1 || y.Documents[0].RootNode is not YamlMappingNode root) return;
         var services = Entries(Node(root, "services")).Where(s => s.Value is YamlMappingNode).Select(s => (s.Key, Body: (YamlMappingNode)s.Value)).ToList(); if (services.Count == 0) return;
-        static string List(IEnumerable<string> names) { var l = names.Distinct().ToList(); return string.Join(", ", l.Take(4)) + (l.Count > 4 ? $" and {l.Count - 4} more" : ""); }
 
         var moving = Moving(services.Where(s => Node(s.Body, "build") is null).Select(s => Str(s.Body, "image")));
         if (moving.Count > 0) put("image-tag", "Name the version of the images", $"{List(moving)} can be a different program after the next pull, and there is nothing to go back to.", Risk.Check, [], "Write a version after the name, such as redis:8.2");

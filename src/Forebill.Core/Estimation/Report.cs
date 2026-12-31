@@ -100,11 +100,13 @@ public static partial class Report
     static string Cell(string s) => s.Replace("|", "\\|").Replace("\n", " ").Replace("<", "&lt;");
 
     /// <summary>The text of a pull request comment.</summary>
-    public static string Markdown(Estimate e, IReadOnlyList<Fix> fixes, IReadOnlyList<Violation> violations, Comparison? diff, Drift? drift = null)
+    public static string Markdown(Estimate e, IReadOnlyList<Fix> fixes, IReadOnlyList<Violation> violations, Comparison? diff, Drift? drift = null, Tell? tell = null)
     {
         var s = new StringBuilder("<!-- forebill -->\n");
         if (diff is not null) s.Append($"### This change: {Signed(diff.Delta.Expected)} a month\n\nNew total: **{Usd(e.Total.Expected)}** a month, {Range(e.Total)} depending on usage.\n");
         else s.Append($"### Expected cost: {Usd(e.Total.Expected)} a month\n\n{Range(e.Total)} depending on usage.\n");
+        // Without a language model the numbers below say the same, so only the advice is written.
+        if (tell is { ByModel: true }) s.Append($"\n{Cell(tell.Summary)}\n"); if (tell is { Watch.Length: > 0 } && (tell.ByModel || drift is { Added.Count: > 0 })) s.Append($"\n**Look at this first:** {Cell(tell.Watch)}\n");
         foreach (var v in violations) s.Append($"\n- {(v.Blocks ? "**Blocked**" : "Warning")} ({Cell(v.Rule)}): {(v.Address is null ? "" : $"`{v.Address}` ")}{Cell(v.Message)}");
         if (violations.Count > 0) s.Append('\n');
         if (drift is { Added.Count: > 0 })
@@ -128,7 +130,7 @@ public static partial class Report
         if (fixes.Count > 0) { s.Append("\n**Ways to pay less**\n"); foreach (var f in fixes.Take(8)) s.Append($"\n- {Usd(f.Saving.Expected)} a month: `{f.Address}`, {Cell(f.Title)}. {Cell(f.Why)}"); s.Append('\n'); }
         var missing = e.NotPriced.ToList();
         if (missing.Count > 0) { s.Append($"\n**Not in this total: {missing.Count}**\n"); foreach (var r in missing.Take(20)) s.Append($"\n- `{Cell(r.Resource.Address)}`: {Cell(r.Reason!)}"); s.Append('\n'); }
-        s.Append($"\n<sub>{PriceNote(e)}</sub>\n");
+        s.Append($"\n<sub>{PriceNote(e)}{(tell is { ByModel: true } ? " A language model wrote the text at the top from the facts below it." : "")}</sub>\n");
         return s.ToString();
     }
 

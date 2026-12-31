@@ -20,6 +20,10 @@ static class Mcp
         Tool("diff", "What a change does to the monthly cost.", ("old", "string", "The old folder", true), ("new", "string", "The new folder", true)),
         Tool("savings", "Cheaper settings for infrastructure code, with the exact edit and the risk of each.", PathInput),
         Tool("review", "What to improve besides the price: speed, network, interface, reliability, logs, security and delivery, with the exact edit, the risk and the cost of each. Use it after writing or changing infrastructure code, pipelines, Dockerfiles or web pages.", PathInput, ("area", "string", "all, cost, speed, network, interface, reliability, logs, security or delivery. Default: all", false), ("since", "string", "A git commit or branch. Shows only what changed since then: problems that were added and solved", false)),
+        Tool("what_first", "The most serious problems first, in the order that the checks and the earlier decisions of this project give. Use it when the user asks where to start.", PathInput, ("count", "number", "How many. Default: 5", false)),
+        Tool("work_steps", "Everything that can be improved, divided into steps that fit into one pull request each, with the command that writes each step.", PathInput),
+        Tool("describe_change", "The facts about a change since a commit: files, resources, cost, problems that were added and solved. Use it to write the text of a pull request, and add nothing that is not in the facts.", PathInput, ("since", "string", "A git commit or branch", true)),
+        Tool("progress", "The number of open problems in each of the last commits.", PathInput, ("count", "number", "How many commits. Default: 10", false)),
         Tool("fit_budget", "The least risky changes that bring the code under a monthly budget.", PathInput, ("budget", "number", "US dollars a month", true)),
         Tool("find_price", "List prices with their SKU. Use it before choosing a machine or service instead of remembering a price.", ("text", "string", "Part of a price key, such as m7g.large, az/postgres or gcp/vm/e2", true), ("region", "string", "Such as us-east-1, westeurope or us-central1", true)),
         Tool("compare_regions", "The cost of the same project in other regions.", PathInput),
@@ -59,7 +63,7 @@ static class Mcp
         try
         {
             string S(string k) => a[k]?.GetValue<string>() ?? throw new UserError($"{k} is missing");
-            var o = new Options();
+            var o = new Options(); int Count(int usual) => (int)Math.Clamp(a["count"]?.GetValue<decimal>() ?? usual, 1, 100); static bool Use(Config c) { Report.Use(c); return true; }
             string Full(string path) { var s = Session.Open(path, o); Report.Use(s.Config); var f = Fixes.Find(s.Estimate, s.Config, s.Files); return Report.Text(s.Estimate, f, Policy.Check(s.Estimate, s.Config, null, f), null, a["details"]?.GetValue<bool>() ?? false); }
             text = name switch
             {
@@ -67,6 +71,10 @@ static class Mcp
                 "diff" => Diff(S("old"), S("new"), o),
                 "savings" => Savings(Session.Open(S("path"), o)),
                 "review" => Review(Session.Open(S("path"), o), a["area"]?.GetValue<string>() ?? "all", a["since"]?.GetValue<string>()),
+                "what_first" => First(Session.Open(S("path"), o), Count(5)),
+                "work_steps" => Session.Open(S("path"), o) is var w ? Piece.Text(Piece.Of(All(w), w.Path, Habits.Of(Journal.Checks(w.Path), w.Config))) : "",
+                "describe_change" => Session.Open(S("path"), o) is var c ? Use(c.Config) ? string.Join("\n", History.Since(c, S("since")) is { Facts.Count: > 0 } t2 ? t2.Facts.Append($"Look at this first: {t2.Watch}") : ["Nothing changed in the files that Forebill reads."]) : "" : "",
+                "progress" => Session.Open(S("path"), o) is var h ? string.Join("\n", History.Problems(h.Path, Count(10), h.Region, h.Config).Select(q => $"{q.Commit} {q.Date}: {q.Open.Count} open, {q.Open.Count(Fixes.Serious)} serious{(q.Change is { } d ? $", {d.Added.Count} added, {d.Solved.Count} solved" : "")}")) : "",
                 "fit_budget" => Fit(Session.Open(S("path"), o), a["budget"]?.GetValue<decimal>() ?? throw new UserError("budget is missing")),
                 "find_price" => PriceBook.ForRegion(S("region")) is { } b ? string.Join("\n", b.All.Where(p => p.Key.Contains(S("text"), StringComparison.OrdinalIgnoreCase)).OrderBy(p => p.Key).Take(40).Select(p => $"{p.Key}: ${p.First} (SKU {p.Sku})").Append($"Published {b.Published}. For each unit: hour, GB-month or request.")) : throw new UserError($"there are no prices for {S("region")}. Shipped regions: {string.Join(", ", PriceBook.ShippedRegions)}"),
                 "compare_regions" => string.Join("\n", Analysis.Regions(Session.Open(S("path"), o).Project, new Config(), Region.All()).Select(r => $"{r.Region}: {Report.Usd(r.Total.Expected)}{(r.Missing > 0 ? $", {r.Missing} resources without a price" : "")}")),
@@ -80,6 +88,8 @@ static class Mcp
     }
 
     static string Diff(string old, string now, Options o) { var s = Session.Open(now, o); Report.Use(s.Config); var d = Comparison.Of(Estimator.Run(Files.Load(old, s.Region, []).Project, s.Config), s.Estimate); return Report.Text(s.Estimate, [], Policy.Check(s.Estimate, s.Config, d), d, false); }
+    static List<Fix> All(Session s) { Report.Use(s.Config); return [.. Fixes.Improve(s.Estimate, s.Config, s.Files), .. Fixes.Find(s.Estimate, s.Config, s.Files)]; }
+    static string First(Session s, int count) { var all = All(s); return all.Count == 0 ? "Nothing to improve was found." : string.Join("\n", Brief.Rank(all, Habits.Of(Journal.Checks(s.Path), s.Config)).Take(count).Select((f, i) => $"{i + 1}. {f.Title} ({f.Address}, check {f.Check}, {f.Area.ToString().ToLowerInvariant()}). {f.Why} {(f.Edits.Count > 0 ? "Forebill can write this change" : f.Manual)}.")) + $"\n{all.Count} in all."; }
     static string One(Fix f) => $"{Report.Usd(f.Saving.Expected)} a month, {f.Address}: {f.Title} [{f.Risk.ToString().ToLowerInvariant()}]. {f.Why} {string.Join("; ", f.Edits.Select(e => $"{e.File}:{e.Line} {(e.Old == "" ? "add" : e.Old + " ->")} {e.New.Trim()}"))}{f.Manual}";
     static string Savings(Session s) => Fixes.Find(s.Estimate, s.Config, s.Files) is { Count: > 0 } f ? string.Join("\n", f.Select(One)) : "Nothing cheaper was found.";
     static string Review(Session s, string name, string? since)

@@ -62,6 +62,13 @@ public static partial class Fixes
             bool low = end.Any(s => Regex.Match(s.Text, @"^EXPOSE\s+(\d+)", Ro, Limit) is { Success: true } p && int.Parse(p.Groups[1].Value) < 1024), write = name != "" && start >= 0 && !low && !scripts;
             put("image-user", "Do not run as root", "A break-in to the application would own the whole container." + (write ? " The image already has a user without rights. If the program writes files, give it a folder that belongs to that user." : ""), Risk.Check, write ? [at(end[start].Start, end[start].Start, $"USER {name}{nl}")] : [], write ? null : "Add a USER line before the start command");
         }
+        // Many projects have a Dockerfile for development next to the real one.
+        if (!Regex.IsMatch(path, @"dev|local|test", Ro, Limit) && end.LastOrDefault(s => Regex.IsMatch(s.Text, @"^(CMD|ENTRYPOINT)\b", Ro, Limit)) is { } run)
+        {
+            string words = Regex.Replace(run.Text, @"^\w+\s+|[\[\]"",']+", " ", Ro, Limit);
+            if (Regex.Match(Regex.Replace(words, @"\s+", " ").Trim(), @"\b(nodemon|ng serve|next dev|nuxt dev|webpack serve|(npm|yarn|pnpm)( run)? dev|flask run|manage\.py runserver|artisan serve|dotnet (watch|run)|uvicorn .*--reload)(?![\w:.-])", Ro, Limit) is { Success: true } dev)
+                put("dev-server", "Start the program the way it is meant for visitors", $"\"{(dev.Value.Contains("--reload") ? "uvicorn --reload" : dev.Value)}\" is made for working on the code. It is slower, uses more memory and can show the inside of the program when something fails.", Risk.Check, [], "Build the program in the image and start the built version, or use a production server such as gunicorn");
+        }
         // Written without brackets, the command runs inside a shell.
         if (!scripts && end.LastOrDefault(s => Regex.IsMatch(s.Text, @"^CMD\b", Ro, Limit)) is { } cmd && Regex.Match(cmd.Text, @"^CMD\s+([\w./:@-]+(?: [\w./:=@-]+)*)$", Ro, Limit) is { Success: true } plain && !steps.Any(s => Regex.IsMatch(s.Text, @"^SHELL\b", Ro, Limit)) && !end.Any(s => Regex.IsMatch(s.Text, @"^ENTRYPOINT\b", Ro, Limit)) && !Regex.IsMatch(last, "windows|nanoserver", Ro, Limit))
             put("image-stop", "Let the program hear the stop signal", "The command runs inside a shell, and many shells do not pass the signal on. Docker then waits ten seconds and kills the program in the middle of its work.", Risk.Check, [at(cmd.Start, cmd.End, $"CMD [{string.Join(", ", plain.Groups[1].Value.Split(' ').Select(w => $"\"{w}\""))}]")], null);

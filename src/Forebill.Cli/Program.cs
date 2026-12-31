@@ -21,6 +21,7 @@ const string Help = """
                                       only what a change adds or solves. --strict
                                       ends with code 2 when it adds a problem
       brief <path>                    the three things to do first, in plain words
+      steps <path>                    all improvements in steps, one pull request each
       tell <folder> --since <commit>  what a change does, in plain words, ready for a
                                       pull request
       progress <folder>               open problems in each of the last commits
@@ -87,8 +88,8 @@ const string Help = """
       --untrusted         ignore forebill.hcl in the folder, for code from strangers
 
     Prices ship with the program. Only "prices update", "modules fetch", "comment"
-    and "notify" use the network. "ask", "brief", "explain" and "tell" use servers on
-    this computer:
+    and "notify" use the network. "ask", "brief", "explain", "steps", "tell" and
+    "comment" use servers on this computer, if they run:
     FOREBILL_MODEL for money (default http://127.0.0.1:8080) and
     FOREBILL_GENERAL_MODEL for the other areas (default http://127.0.0.1:8081).
     """;
@@ -139,17 +140,17 @@ static async Task<int> Execute(string[] args)
         case "estimate" when paths.Count > 1: return Several(paths, o);
         case "estimate" or "diff" or "comment" or "notify":
         {
-            Comparison? diff = null; Drift? drift = null;
+            Comparison? diff = null; Drift? drift = null; Tell? tell = null;
             if (command == "diff" || paths.Count > 1 || o.Since is not null)
             {
                 var from = o.Since is { } since ? History.Load(paths[^1], since, s.Region) : paths.Count >= 2 ? Files.Load(paths[0], s.Region, o.VarFiles) : null;
                 var before = from?.Project ?? s.Project.Before ?? throw new UserError("diff needs two folders, one plan file, or --since <commit>");
                 if (before.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } broken) throw new UserError($"the old version could not be read: {broken.Message}");
                 var old = Estimator.Run(before, s.Config); diff = Comparison.Of(old, s.Estimate);
-                if (command == "comment" && from?.Files is not null && s.Files is not null) { s.Config.WholeHistory = true; drift = Drift.Of(Fixes.Improve(old, s.Config, from.Files), Fixes.Improve(s.Estimate, s.Config, s.Files)); }
+                if (command == "comment" && from?.Files is not null && s.Files is not null) { s.Config.WholeHistory = true; drift = Drift.Of(Fixes.Improve(old, s.Config, from.Files), Fixes.Improve(s.Estimate, s.Config, s.Files)); tell = await Tell.Compare(diff, drift, from.Files, s.Files).InWords(); }
             }
             var fixes = Fixes.Find(s.Estimate, s.Config, s.Files); var rules = Policy.Check(s.Estimate, s.Config, diff, fixes, s.Files);
-            if (command == "comment") { await Post.Comment(o.Platform, o.Repo, o.Pr, o.Tag, Report.Markdown(s.Estimate, fixes, rules, diff, drift)); Console.WriteLine("The comment is written."); }
+            if (command == "comment") { await Post.Comment(o.Platform, o.Repo, o.Pr, o.Tag, Report.Markdown(s.Estimate, fixes, rules, diff, drift, tell)); Console.WriteLine("The comment is written."); }
             else if (command == "notify") { await Post.Notify(Report.As("slack", s.Estimate, fixes, rules, diff)); Console.WriteLine("The message is sent."); }
             else
             {
@@ -171,12 +172,14 @@ static async Task<int> Execute(string[] args)
             if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
             var found = Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files)).ToList(); var habits = Habits.Of(Journal.Checks(s.Path), s.Config); return Output(Brief.Text(await Brief.Make(found, null, habits), found.Count, habits) + habits.Tips(), o);
         }
+        case "steps":
+        {
+            if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
+            return Output(Piece.Text(await Piece.InWords(Piece.Of([.. Fixes.Improve(s.Estimate, s.Config, s.Files), .. Fixes.Find(s.Estimate, s.Config, s.Files)], s.Path, Habits.Of(Journal.Checks(s.Path), s.Config)))), o);
+        }
         case "tell":
         {
-            if (s.Files is null || o.Since is not { } since) throw new UserError("tell needs a folder in git and --since <commit>");
-            var from = History.Load(s.Path, since, s.Region); if (from.Project.Diagnostics.Concat(s.Project.Diagnostics).FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
-            var was = Estimator.Run(from.Project, s.Config); s.Config.WholeHistory = true; var drift = Drift.Of(Fixes.Improve(was, s.Config, from.Files), Fixes.Improve(s.Estimate, s.Config, s.Files));
-            return Output((await Tell.Compare(Comparison.Of(was, s.Estimate), drift, from.Files!, s.Files).InWords()).Text(), o);
+            return Output((await History.Since(s, o.Since ?? throw new UserError("tell needs a folder in git and --since <commit>")).InWords()).Text(), o);
         }
         case "progress":
         {
@@ -326,7 +329,7 @@ static int Write(Session s, List<Fix> picked, Options o)
         File.WriteAllText(Path.Combine(s.Path, name), text); Console.WriteLine($"\nwrote {name}");
     }
     Journal.Write(s.Path, picked);
-    Console.WriteLine($"{picked.Count} changes. Expected cost: {Report.Usd(s.Estimate.Total.Expected)} -> {Report.Usd(after.Total.Expected)} a month. See them with: forebill log {s.Path}");
+    Console.WriteLine($"{(picked.Count == 1 ? "1 change" : $"{picked.Count} changes")}. Expected cost: {Report.Usd(s.Estimate.Total.Expected)} -> {Report.Usd(after.Total.Expected)} a month. See them with: forebill log {s.Path}");
     return 0;
 }
 
