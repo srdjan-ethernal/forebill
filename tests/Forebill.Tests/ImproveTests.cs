@@ -83,4 +83,17 @@ public class ImproveTests
         Assert.Contains("<script defer src=\"a.js\">", next["a.html"]); Assert.Contains("<!-- <script src=\"no.js\">", next["a.html"]); Assert.Contains("'<script src=\"c.js\">'", next["a.html"]);
         Assert.Equal(files[".github/workflows/x.yml"].Replace("  b:\n    runs-on: ubuntu-latest\n", "  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n"), next[".github/workflows/x.yml"]);
     }
+
+    [Fact]
+    public void Every_example_folder_can_be_reviewed()
+    {
+        string root = AppContext.BaseDirectory; while (!Directory.Exists(Path.Combine(root, "samples"))) root = Path.GetDirectoryName(root)!;
+        foreach (var folder in Directory.GetDirectories(Path.Combine(root, "samples")))
+        {
+            var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(f => f.EndsWith(".tf") || f.EndsWith(".yaml") || f.EndsWith(".yml") || f.EndsWith(".json")).ToDictionary(f => Path.GetRelativePath(folder, f).Replace('\\', '/'), File.ReadAllText);
+            if (files.Count > 0) Find(files);
+        }
+        string pod = "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  template:\n    spec:\n      containers:\n        - name: web\n          image: web:1\n          ports:\n            - containerPort: 80\n          resources:\n            requests:\n              cpu: 500m\n              memory: 512Mi\n";
+        Assert.Contains(Find(new Dictionary<string, string> { ["web.yaml"] = pod }), f => f.Check == "health-check");
+    }
 }

@@ -41,7 +41,7 @@ public static partial class Fixes
         foreach (var group in res.Where(r => (r.Native is null || r.Type == "k8s_workload") && r.Declared?.File is not { } or not ['.', 't', 'e', 'r', 'r', ..] and not ['.', 'f', 'o', 'r', 'e', ..]).GroupBy(r => r.Declaration))
         {
             var r = group.First(); var all = group.ToList(); int count = all.Count;
-            string name = r.Declaration.Split('.')[^1], local = $"{r.Type}.{name}", prefix = r.Declaration[..^local.Length].Length == 0 ? "" : r.Declaration[..^local.Length];
+            string name = r.Declaration.Split('.')[^1], local = $"{r.Type}.{name}", prefix = r.Declaration.EndsWith(local) ? r.Declaration[..^local.Length] : "";
             bool single = count == 1 && r.Address == r.Declaration, production = config.IsProduction(r);
             string T(string p) => r.Get(p) as string ?? "";
             bool Off(string p) => r.Get(p) is null or false;
@@ -59,13 +59,13 @@ public static partial class Fixes
                 Put(check, title, why, risk, Saving(project, changes, costs, config), edits, manual, changes);
             }
             // Add a block inside the resource.
-            void Inside(string check, string title, string why, Risk risk, string text, string path, object? value)
+            void Inside(string check, string title, string why, Risk risk, string text, string path, object? value, string at = "")
             {
                 var changes = all.Select(x => (x.Address, path, value)).ToList(); var saving = Saving(project, changes, costs, config);
-                if (files is not null && r.Openings.TryGetValue("", out var open) && files[open.Span.File] is var src && src.IndexOf('\n', open.Inside) is var eol and > 0 && src[open.Inside..eol].Trim() == "")
+                if (files is not null && r.Openings.TryGetValue(at, out var open) && files[open.Span.File] is var src && src.IndexOf('\n', open.Inside) is var eol and > 0 && src[open.Inside..eol].Trim() == "")
                 {
                     string nl = src[eol - 1] == '\r' ? "\r\n" : "\n";
-                    Put(check, title, why, risk, saving, [new(open.Span.File, open.Span.Line, open.Inside, open.Inside, "", nl + string.Join(nl, text.Split('\n').Select(l => l == "" ? l : "  " + l)))], null, changes);
+                    Put(check, title, why, risk, saving, [new(open.Span.File, open.Span.Line, open.Inside, open.Inside, "", nl + string.Join(nl, text.Split('\n').Select(l => l == "" ? l : (at == "" ? "  " : "    ") + l)))], null, changes);
                 }
                 else Put(check, title, why, risk, saving, [], "Add " + string.Join(" ", text.Split('\n').Select(l => l.Trim())), changes);
             }
@@ -146,8 +146,101 @@ public static partial class Fixes
                 else Put("database-logs", $"Keep the logs of the {what}", why, Risk.Check, default, [], words);
             }
 
+            void GoogleAlert(string id, string title, string why, string metric, string more, string limit, string about)
+            {
+                if (res.Any(o => o.Type == "google_monitoring_alert_policy" && Evaluator.Text(o.Get("conditions.0.condition_threshold.0.filter")) is var f && (f == "" || f.Contains(metric))) || !Free("google_monitoring_alert_policy", $"{name}_{id}")) return;
+                Add("alarm", title, why + " It shows in Cloud Monitoring. For a message, add notification_channels. Check the current price of alerting.", Risk.Safe, $$"""
+                    resource "google_monitoring_alert_policy" "{{name}}_{{id}}" {
+                      display_name = "{{name}}: {{about}}"
+                      combiner     = "OR"
+
+                      conditions {
+                        display_name = "{{about}}"
+
+                        condition_threshold {
+                          filter          = "{{more}} AND metric.type = \"{{metric}}\""
+                          comparison      = "COMPARISON_GT"
+                          threshold_value = {{limit}}
+                          duration        = "900s"
+
+                          aggregations {
+                            alignment_period   = "300s"
+                            per_series_aligner = "ALIGN_MEAN"
+                          }
+                        }
+                      }
+                    }
+                    """, $"Add a google_monitoring_alert_policy on {metric}");
+            }
+
             switch (r.Type)
             {
+                case "google_sql_database_instance":
+                    if (!Missing("master_instance_name") || r.Get("settings.0") is null or Unknown) break;
+                    bool backups = r.Get("settings.0.backup_configuration.0.enabled") is not (null or false);
+                    if (!backups && Missing("settings.0.backup_configuration")) Inside("database-backup", "Keep daily backups", "Google makes no automatic backups when the code does not ask for them. Backups are paid for by the GB.", Risk.Check, "backup_configuration {\n  enabled = true\n}\n", "settings.0.backup_configuration", new List<object?> { new Dictionary<string, object?> { ["enabled"] = true } }, "settings.0");
+                    if (production && r.Get("settings.0.availability_type") is null or "ZONAL") Put("database-standby", "A standby in a second zone", "If the zone fails, the standby takes over. Without it, the database is down until the zone is back. The standby about doubles the price of the database.", Risk.Decide, default, [], "Set availability_type = \"REGIONAL\" in settings, with backups and point-in-time recovery turned on");
+                    if (r.Get("settings.0.disk_autoresize") is false) Set("database-growth", "Let the disk grow", "The database stops when its disk is full. A disk that has grown cannot shrink again.", Risk.Safe, ("settings.0.disk_autoresize", true));
+                    if (production && r.Get("deletion_protection") is false) Set("database-lock", "Protect it from deletion", "Someone has to turn this off before Terraform can delete the database.", Risk.Safe, ("deletion_protection", true));
+                    if ((r.Get("settings.0.ip_configuration.0.authorized_networks") as List<object?> ?? []).OfType<Dictionary<string, object?>>().Any(n => n.GetValueOrDefault("value") is "0.0.0.0/0")) Put("public-database", "The whole internet can reach the database", "The rule allows every address, so only the password protects the data.", Risk.Check, default, [], "Allow only the addresses that need it, or use a private address");
+                    if (production) GoogleAlert("cpu", "Alarm when the database is overloaded", "Tells you before users notice.", "cloudsql.googleapis.com/database/cpu/utilization", $"resource.type = \\\"cloudsql_database\\\" AND resource.labels.database_id = \\\"${{{local}.project}}:${{{local}.name}}\\\"", "0.8", "processor above 80%");
+                    if (production) GoogleAlert("disk", "Alarm when the disk is almost full", "A full disk stops the database.", "cloudsql.googleapis.com/database/disk/utilization", $"resource.type = \\\"cloudsql_database\\\" AND resource.labels.database_id = \\\"${{{local}.project}}:${{{local}.name}}\\\"", "0.9", "disk more than 90% full");
+                    break;
+                case "google_storage_bucket":
+                    if (Missing("public_access_prevention") || T("public_access_prevention") == "inherited")
+                    {
+                        // The rule may name the bucket in words, so any public rule in the project counts.
+                        bool shared = !Missing("website") || res.Any(o => o.Type.StartsWith("google_storage_") && o.Type != "google_storage_bucket" && (Evaluator.Text(o.Get("member")) is "allUsers" or "allAuthenticatedUsers" || o.Get("members") is Unknown || (o.Get("members") ?? o.Get("role_entity")) is List<object?> l && l.Any(x => Evaluator.Text(x).Contains("allUsers") || Evaluator.Text(x).Contains("allAuthenticatedUsers")))) || Any("google_compute_backend_bucket");
+                        if (!shared) Set("public-files", "No public files", "Today someone can make this bucket public by mistake. Nothing in this code is public.", Risk.Check, ("public_access_prevention", "enforced"));
+                    }
+                    if (production && Missing("versioning")) Inside("file-versions", "Keep old versions of files", "An overwritten file can be brought back. Old versions are paid for like any file, so add a lifecycle rule for them.", Risk.Decide, "versioning {\n  enabled = true\n}\n", "versioning", new List<object?> { new Dictionary<string, object?> { ["enabled"] = true } });
+                    break;
+                case "google_compute_firewall":
+                    if ((r.Get("direction") ?? "INGRESS") is not "INGRESS" || r.Get("disabled") is true || r.Get("source_ranges") is not List<object?> sources || !sources.Any(x => x is "0.0.0.0/0" or "::/0")) break;
+                    var opened = (r.Get("allow") as List<object?> ?? []).OfType<Dictionary<string, object?>>().Where(d => Evaluator.Text(d.GetValueOrDefault("protocol")) is "tcp" or "all" or "6")
+                        .SelectMany(d => d.GetValueOrDefault("ports") is List<object?> { Count: > 0 } l ? l.Where(x => x is not Unknown).Select(x => Evaluator.Text(x).Split('-')) : d.GetValueOrDefault("ports") is Unknown ? [] : [["0", "65535"]]).Where(x => x.All(y => int.TryParse(y, out _))).Select(x => (From: int.Parse(x[0]), To: int.Parse(x[^1]))).ToList();
+                    if (Doors.Where(p => opened.Any(x => p.Port >= x.From && p.Port <= x.To)).ToList() is { Count: > 0 } found)
+                        Put("open-port", found.Count > 2 ? "Many ports are open to the internet" : $"{string.Join(" and ", found.Select(p => p.Name))} open to the internet", "Machines on the internet look for such ports all day and try passwords.", Risk.Check, default, [], "Allow only your own addresses. For SSH and remote desktop, allow 35.235.240.0/20 and connect through Identity-Aware Proxy");
+                    break;
+                case "google_compute_subnetwork":
+                    if (T("purpose") is not ("" or "PRIVATE")) break;
+                    if (Off("private_ip_google_access")) Set("private-path", "A direct path to Google services", "Machines without a public address then reach Cloud Storage and other Google services without the detour through Cloud NAT.", Risk.Safe, ("private_ip_google_access", true));
+                    if (production && Missing("log_config")) Inside("network-logs", "Record network connections", "Shows who talked to whom. You need it when a connection fails or something breaks in. This records half of the traffic and is paid for by the GB.", Risk.Check, "log_config {\n  aggregation_interval = \"INTERVAL_5_SEC\"\n  flow_sampling        = 0.5\n}\n", "log_config", new List<object?> { new Dictionary<string, object?> { ["flow_sampling"] = 0.5m } });
+                    break;
+                case "google_compute_backend_service":
+                    if ((r.Get("load_balancing_scheme") ?? "EXTERNAL") is not ("EXTERNAL" or "EXTERNAL_MANAGED") || (r.Get("protocol") ?? "HTTP") is not ("HTTP" or "HTTPS" or "HTTP2")) break;
+                    if (Off("enable_cdn")) Put("near-visitors", "Serve pages from a place near each visitor", "Every page, image and script comes from your own machines. Cloud CDN keeps copies close to the visitors.", Risk.Decide, default, [], "Set enable_cdn = true, after you check that pages with personal data are not cached");
+                    else if (Missing("compression_mode")) Set("compression", "Compress pages and scripts", "Text files become much smaller, so pages open sooner and less data is paid for.", Risk.Safe, ("compression_mode", "AUTOMATIC"));
+                    if (production && Missing("log_config")) Inside("access-logs", "Record every request", "Without access logs you cannot see which address was slow or who called it. They are paid for by the GB.", Risk.Check, "log_config {\n  enable      = true\n  sample_rate = 1\n}\n", "log_config", new List<object?> { new Dictionary<string, object?> { ["enable"] = true } });
+                    break;
+                case "google_compute_target_https_proxy":
+                    if (Missing("ssl_policy")) Put("old-tls", "Refuse old encryption", "Without a policy, Google still accepts TLS 1.0. Programs older than about ten years can no longer connect.", Risk.Check, default, [], "Add a google_compute_ssl_policy with min_tls_version = \"TLS_1_2\" and name it in ssl_policy");
+                    break;
+                case "google_compute_instance_group_manager" or "google_compute_region_instance_group_manager":
+                    bool wide = r.Type.Contains("region"); string scaler = wide ? "google_compute_region_autoscaler" : "google_compute_autoscaler", where = wide ? "region" : "zone";
+                    if (Has(r, scaler) || Evaluator.Num(r.Get("target_size")) is not > 0 and var size || Missing(where) || !Free(scaler, name)) break;
+                    size = Evaluator.Num(r.Get("target_size"));
+                    Add("scaling-policy", "Grow with the traffic", $"The number of machines is fixed, so a busy hour makes every request slower. This keeps the processors near 60% with {size:0} to {size * 2:0} machines. Remove target_size as well, or each apply sets the number back.", Risk.Check, $$"""
+                        resource "{{scaler}}" "{{name}}" {
+                          name   = "{{name.Replace('_', '-')}}-autoscaler"
+                          {{where}} = {{local}}.{{where}}
+                          target = {{local}}.id
+
+                          autoscaling_policy {
+                            min_replicas    = {{size:0}}
+                            max_replicas    = {{size * 2:0}}
+                            cooldown_period = 60
+
+                            cpu_utilization {
+                              target = 0.6
+                            }
+                          }
+                        }
+                        """, $"Add a {scaler} that keeps the processors near 60%");
+                    break;
+                case "google_container_node_pool":
+                    if (Missing("autoscaling") && Evaluator.Num(r.Get("node_count")) > 0) Put("scaling-policy", "Let the cluster add nodes", "The number of nodes is fixed, so new pods wait when the nodes are full.", Risk.Check, default, [], "Replace node_count with an autoscaling block that has min_node_count and max_node_count");
+                    break;
                 case "azurerm_postgresql_flexible_server" or "azurerm_mysql_flexible_server":
                     bool postgres = r.Type.Contains("postgresql"), burst = T("sku_name").StartsWith("B_"), copy = T("create_mode") == "Replica"; string space = postgres ? "Microsoft.DBforPostgreSQL/flexibleServers" : "Microsoft.DBforMySQL/flexibleServers";
                     if (postgres && Off("auto_grow_enabled")) Set("database-growth", "Let the disk grow", "The database only accepts reads when its disk is almost full. This lets Azure add space by itself. A disk that has grown cannot shrink again.", Risk.Safe, ("auto_grow_enabled", true));
