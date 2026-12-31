@@ -32,6 +32,7 @@ static class Files
         var files = new Dictionary<string, string>(); long size = 0;
         int pages = 0; Walk(path, "", true);
         if (Directory.Exists(Path.Combine(path, ".github", "workflows"))) Walk(Path.Combine(path, ".github", "workflows"), ".github/workflows/", false);
+        if (Directory.Exists(Path.Combine(path, ".azure-pipelines"))) Walk(Path.Combine(path, ".azure-pipelines"), ".azure-pipelines/", true);
         foreach (var dir in new[] { ".terraform/modules", ".forebill/modules" })
             if (Directory.Exists(Path.Combine(path, dir))) Walk(Path.Combine(path, dir), dir + "/", true);
         // Terragrunt looks for shared settings in the folders above.

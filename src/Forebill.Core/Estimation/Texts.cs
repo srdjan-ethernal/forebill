@@ -10,7 +10,6 @@ public static partial class Fixes
 
     public static bool IsPage(string path) => path.EndsWith(".html", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".htm", StringComparison.OrdinalIgnoreCase);
     public static bool IsDockerfile(string path) => path.Split('/')[^1] is var n && (n == "Dockerfile" || n == "Containerfile" || n.StartsWith("Dockerfile.") || n.EndsWith(".Dockerfile"));
-    public static bool IsPipeline(string path) => path.Contains(".github/workflows/") && (path.EndsWith(".yml") || path.EndsWith(".yaml"));
 
     static List<Fix> Texts(IReadOnlyDictionary<string, string> files, Func<string, bool> allowed)
     {
@@ -20,7 +19,7 @@ public static partial class Fixes
             if (path.StartsWith("..") || path.StartsWith(".terraform/") || path.StartsWith(".forebill/")) continue;
             void Put(string check, string title, string why, Risk risk, List<Edit> edits, string? manual) { if (allowed(check)) list.Add(new($"{path}/{check}", path, title, why, risk, default, edits, manual, []) { Area = Improvements[check].Area }); }
             Edit At(int start, int end, string to) => new(path, text[..start].Count(c => c == '\n') + 1, start, end, text[start..end], to);
-            try { if (IsPage(path)) Page(text, Put, At); else if (IsPipeline(path)) Pipeline(text, Put, At); else if (IsDockerfile(path)) Image(text, Put); }
+            try { if (IsPage(path)) Page(text, Put, At); else if (IsPipeline(path)) { if (IsGitHub(path)) Pipeline(text, Put, At); Flow(path, text, Put); } else if (IsDockerfile(path)) Image(text, Put); }
             catch (RegexMatchTimeoutException) { }
         }
         return list;

@@ -77,7 +77,7 @@ public class ImproveTests
         var files = new Dictionary<string, string>
         {
             ["a.html"] = "<html lang=\"en\"><head><meta name=\"viewport\" content=\"w\"><!-- <script src=\"no.js\"></script> --><script src=\"a.js\"></script><script defer src=\"b.js\"></script><script>var x = '<script src=\"c.js\">';</script></head><body></body></html>",
-            [".github/workflows/x.yml"] = "jobs:\n  a:\n    timeout-minutes: 5\n    runs-on: ubuntu-latest\n    steps: []\n  b:\n    runs-on: ubuntu-latest\n    steps: []\n",
+            [".github/workflows/x.yml"] = "permissions: {}\njobs:\n  a:\n    timeout-minutes: 5\n    runs-on: ubuntu-latest\n    steps: []\n  b:\n    runs-on: ubuntu-latest\n    steps: []\n",
         };
         var all = Find(files); Assert.Equal(["job-timeout", "page-scripts"], all.Select(f => f.Check).Order()); var next = Fixes.Rewrite(files, all);
         Assert.Contains("<script defer src=\"a.js\">", next["a.html"]); Assert.Contains("<!-- <script src=\"no.js\">", next["a.html"]); Assert.Contains("'<script src=\"c.js\">'", next["a.html"]);

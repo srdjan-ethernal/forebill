@@ -102,7 +102,7 @@ public static partial class Fixes
             var moving = containers.Where(c => Str(c, "image") is var i && !i.Contains('@') && !i.Contains('$') && i.Split('/')[^1] is var t && (!t.Contains(':') || t.EndsWith(":latest"))).ToList();
             if (moving.Count > 0)
                 put(m, "pod-image", "Name the version of the image", $"{string.Join(", ", moving.Select(c => Str(c, "image")).Distinct())} can be a different program after the next restart, and there is nothing to go back to.", Risk.Check, [], "Write a version after the name, such as web:1.4.2");
-            var told = containers.SelectMany(c => Items(c, "env")).Where(e => Regex.IsMatch(Str(e, "name"), "(password|passwd|secret|token|api_?key|private_?key|access_?key)$", Ro, Limit) && Str(e, "value") is { Length: >= 4 } v && v[0] is not ('/' or '$' or '<') && v is not ("true" or "false")).Select(e => Str(e, "name")).Distinct().ToList();
+            var told = containers.SelectMany(c => Items(c, "env")).Where(e => SecretName.IsMatch(Str(e, "name")) && Str(e, "value") is { Length: >= 4 } v && v[0] is not ('/' or '$' or '<') && v is not ("true" or "false")).Select(e => Str(e, "name")).Distinct().ToList();
             if (told.Count > 0)
                 put(m, "secret-in-code", "Take the secret out of the code", $"{string.Join(", ", told)} stands in the manifest as readable text.", Risk.Check, [], "Keep it in a Secret, read it with secretKeyRef, and replace the old value");
             var free = main.Where(c => Str(c, "resources.limits.memory") == "").ToList();
