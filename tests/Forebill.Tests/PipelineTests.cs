@@ -5,7 +5,7 @@ namespace Forebill.Tests;
 
 public class PipelineTests
 {
-    static List<Fix> Find(string path, string text) { var f = new Dictionary<string, string> { [path] = text }; return Fixes.Improve(Estimator.Run(Source.Load(f)), null, f); }
+    static List<Fix> Find(string path, string text) { var f = new Dictionary<string, string> { [path] = text, ["renovate.json"] = "" }; return Fixes.Improve(Estimator.Run(Source.Load(f)), null, f); }
     static string[] Of(string path, string text) => [.. Find(path, text).Select(f => f.Check).Order(StringComparer.Ordinal)];
     const string Hub = ".github/workflows/ci.yml", Simple = "name: CI\non: [push, pull_request]\n\n# Work\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 9\n    steps:\n      - uses: actions/checkout@v4\n      - run: make\n";
 
@@ -47,7 +47,7 @@ public class PipelineTests
 
 public class PipelineWritingTests
 {
-    static List<Fix> Find(string path, string text) { var f = new Dictionary<string, string> { [path] = text }; return Fixes.Improve(Estimator.Run(Source.Load(f)), null, f); }
+    static List<Fix> Find(string path, string text) { var f = new Dictionary<string, string> { [path] = text, ["renovate.json"] = "" }; return Fixes.Improve(Estimator.Run(Source.Load(f)), null, f); }
     static string Write(string path, string text)
     {
         var all = Find(path, text).Where(f => f.Edits.Count > 0).ToList(); string next = Fixes.Rewrite(new Dictionary<string, string> { [path] = text }, all)[path];

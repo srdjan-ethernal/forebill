@@ -47,7 +47,7 @@ public sealed class Workbench
     {
         Reset();
         if (!files.Any(f => IsCode(f.Path)) && files.FirstOrDefault(f => IsPlan(f.Path, f.Text)) is { } plan) (Plan, PlanName) = (plan.Text, plan.Path);
-        foreach (var f in files) if (!IsPlan(f.Path, f.Text) && (IsCode(f.Path) || f.Path.EndsWith(".tfvars") || f.Path.EndsWith(".hcl") || f.Path.EndsWith("modules.json") || Estimation.Fixes.IsText(f.Path) || f.Path.EndsWith(".dockerignore") || Estimation.Fixes.IsLock(f.Path) || Source.IsCode(f.Text, f.Path))) Files[f.Path] = f.Text;
+        foreach (var f in files) if (!IsPlan(f.Path, f.Text) && (IsCode(f.Path) || f.Path.EndsWith(".tfvars") || f.Path.EndsWith(".hcl") || f.Path.EndsWith("modules.json") || Estimation.Fixes.IsText(f.Path) || f.Path.EndsWith(".dockerignore") || Estimation.Fixes.IsMarker(f.Path) || Source.IsCode(f.Text, f.Path))) Files[f.Path] = f.Text;
         var folders = Folders;
         Root = folders.Contains("") ? "" : folders.OrderBy(f => f.Count(c => c == '/')).ThenBy(f => f.Contains("module")).FirstOrDefault() ?? "";
         Current = Files.Keys.Where(k => IsCode(k) || Folders.Count == 0 && !k.EndsWith(".hcl")).OrderBy(k => FolderOf(k) != Root).ThenBy(k => !k.EndsWith("main.tf")).FirstOrDefault() ?? Files.Keys.FirstOrDefault();
@@ -82,6 +82,14 @@ public sealed class Workbench
         return string.Join('/', Enumerable.Repeat("..", a.Length - same).Concat(b.Skip(same)));
     }
 
+    /// <summary>The way back: a path that the root module sees, as it is in the opened folder.</summary>
+    string Whole(string path)
+    {
+        var at = Root == "" ? [] : Root.Split('/').ToList();
+        foreach (var p in path.Split('/')) if (p == "..") at.RemoveAt(at.Count - 1); else at.Add(p);
+        return string.Join('/', at);
+    }
+
     Config _config = new();
     Dictionary<string, string> _view = [];
 
@@ -112,10 +120,19 @@ public sealed class Workbench
         if (Stale) { Fixes = []; All = []; return; }
         Result = Estimator.Run(project, _config);
         Fixes = Estimation.Fixes.Find(Result, _config, Plan is null ? _view : null);
-        All = [.. Estimation.Fixes.Improve(Result, _config, Plan is null ? _view : null), .. Fixes];
+        All = [.. Estimation.Fixes.Improve(Result, _config, Plan is null ? _view : null), .. Around(region), .. Fixes];
         var before = Plan is not null ? project.Before is null ? null : Estimator.Run(project.Before, _config) : Baseline;
         Diff = before is null ? null : Comparison.Of(before, Result);
         Violations = Policy.Check(Result, _config, Diff, Fixes, Plan is null ? _view : null); Advice = Estimation.Fixes.Advice(project, _config); Version++;
+    }
+
+    /// <summary>Pages, images and settings next to the infrastructure. The root module does not see them, but they belong to the same project.</summary>
+    IEnumerable<Fix> Around(string region)
+    {
+        if (Root == "" || Plan is not null) return [];
+        bool Outside(string path) => Relative(path, Root).StartsWith("..");
+        return Estimation.Fixes.Improve(Estimator.Run(Source.Load(Files, region), _config), _config, Files).Where(f => (Estimation.Fixes.IsText(f.Address) || Files.ContainsKey(f.Address)) && Outside(f.Address))
+            .Select(f => f with { Edits = [.. f.Edits.Select(e => e with { File = Relative(e.File, Root) })] });
     }
 
     /// <summary>What was changed in this tab, newest first.</summary>
@@ -139,6 +156,7 @@ public sealed class Workbench
         foreach (var f in fixes) Log.Insert(0, new(DateTime.Now, f.Area.ToString(), f.Address, f.Title, string.Join(", ", f.Edits.Select(e => $"{e.File}:{e.Line}").Distinct()), -f.Saving.Expected));
         var next = Estimation.Fixes.Rewrite(_view, fixes);
         foreach (var path in Files.Keys.ToList()) Files[path] = next[Relative(path, Root)];
+        foreach (var (path, text) in next.Where(n => !_view.ContainsKey(n.Key))) Files[Whole(path)] = text;
         if (fixes.SelectMany(f => f.Edits).FirstOrDefault() is { } e) Current = Files.Keys.First(k => Relative(k, Root) == e.File);
         Run();
     }

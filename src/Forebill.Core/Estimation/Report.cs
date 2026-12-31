@@ -64,7 +64,7 @@ public static partial class Report
     /// <summary>What a change does to the bill, in words.</summary>
     public static string Effect(Fix f)
     {
-        decimal v = -f.Saving.Expected; if (f.Edits.Count == 0 && f.Area != Area.Cost && !Fixes.IsText(f.Address) && Math.Abs(v) < 0.005m) return "price depends on how you do it";
+        decimal v = -f.Saving.Expected; if (f.Edits.Count == 0 && f.Area != Area.Cost && f.Check != "secret-in-code" && !Fixes.IsText(f.Address) && Math.Abs(v) < 0.005m) return "price depends on how you do it";
         string later = f.Metered ? (Math.Abs(v) < 0.005m ? "costs only what is used" : ", more with use") : "";
         return Math.Abs(v) < 0.005m ? f.Metered ? later : "no extra cost" : (v > 0 ? $"costs {Usd(v)} a month" : $"saves {Usd(-v)} a month") + later;
     }

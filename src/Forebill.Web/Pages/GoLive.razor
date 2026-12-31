@@ -1,0 +1,33 @@
+@page "/ready"
+@inject Workbench W
+<PageTitle>Can it go live? - Forebill</PageTitle>
+<section class="desk">
+    <header class="desk-top">
+        <div>
+            <h1 tabindex="-1">Can it go live?</h1>
+            <p>@(_ready?.Say ?? "The code has an error right now. Correct it under Estimate.")</p>
+        </div>
+        <div class="acts"><a class="btn" href="overview">See all improvements</a></div>
+    </header>
+    @if (_ready is not null)
+    {
+        <ol class="gate">
+            @foreach (var q in _ready.Questions)
+            {
+                <li class="@q.Answer.ToString().ToLowerInvariant()">
+                    <h2>@q.Text</h2>
+                    <p><b>@Ready.Name(q.Answer)</b>@(q.Kept > 0 ? $", {q.Kept} kept on purpose" : "")@(q.Off.Count > 0 ? $", not checked: {string.Join(", ", q.Off)}" : "")</p>
+                    @if (q.Open.Count > 0)
+                    {
+                        <ul>@foreach (var f in q.Open) { <li>@f.Title@(Fixes.Serious(f) ? " (serious)" : "") <code>@f.Address</code></li> }</ul>
+                    }
+                </li>
+            }
+        </ol>
+        <p class="fine">This reads code. It does not try the running program, and it knows nothing about contracts or laws.</p>
+    }
+</section>
+@code {
+    Ready? _ready;
+    protected override void OnInitialized() { if (W.Result is null) W.OpenSample(); if (!W.Stale && W.Result is not null) _ready = Ready.Of(W.All, W.Result, W.Settings, W.View is null ? null : W.Files); }
+}

@@ -74,7 +74,7 @@ public static partial class Fixes
             put("image-stop", "Let the program hear the stop signal", "The command runs inside a shell, and many shells do not pass the signal on. Docker then waits ten seconds and kills the program in the middle of its work.", Risk.Check, [at(cmd.Start, cmd.End, $"CMD [{string.Join(", ", plain.Groups[1].Value.Split(' ').Select(w => $"\"{w}\""))}]")], null);
         // The list of files to leave out can stand next to the Dockerfile or in a folder above it.
         if (everything && !files.Keys.Any(k => k == path + ".dockerignore" || k.EndsWith(".dockerignore") && (k == ".dockerignore" || k.EndsWith("/.dockerignore") && path.StartsWith(k[..^".dockerignore".Length]))))
-            put("image-context", "Keep private files out of the image", "The whole folder is copied and nothing says what to leave out. An .env file with passwords and the history in .git would end up in the image, for everyone who can download it.", Risk.Check, [], "Add a .dockerignore file with .git, .env, node_modules, bin and obj");
+            put("image-context", "Keep private files out of the image", "The whole folder is copied and nothing says what to leave out. An .env file with passwords and the history in .git would end up in the image, for everyone who can download it. Take a line out of the list if your build needs that file.", Risk.Check, [Ignore(path, text, files)], null);
     }
 
     // What a database answers when it is ready. Names are those of the official images.

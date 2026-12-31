@@ -17,7 +17,7 @@ public sealed record Drift(List<Fix> Added, List<Fix> Solved, int Stayed)
     // A text file has one entry for each check, such as "Pin 3 actions". One more action is a new problem.
     static bool Grew(Fix was, Fix now)
     {
-        if (!Fixes.IsText(now.Address)) return false;
+        if (!Fixes.IsText(now.Address) && now.Check != "secret-in-code") return false;
         static int Number(string s) => Regex.Match(s, @"\d+") is { Success: true } m && int.TryParse(m.Value, out int n) ? n : 0;
         int a = Number(was.Title), b = Number(now.Title); return b > a || a + b == 0 && now.Why.Length > was.Why.Length;
     }

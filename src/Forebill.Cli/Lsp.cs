@@ -86,7 +86,7 @@ static class Lsp
     static JsonArray Actions(string file, int from, int to)
     {
         var list = new JsonArray(); if (Price(file) is not { } p) return list;
-        foreach (var f in Fixes.Find(p.E, p.S.Config, p.S.Files).Concat(Fixes.Improve(p.E, p.S.Config, p.S.Files)).Where(f => f.Edits.Count > 0))
+        foreach (var f in Fixes.Find(p.E, p.S.Config, p.S.Files).Concat(Fixes.Improve(p.E, p.S.Config, p.S.Files)).Where(f => f.Edits.Count > 0 && f.Edits.All(e => p.S.Files?.ContainsKey(e.File) == true)))
         {
             var where = p.E.Project.Resources.FirstOrDefault(r => r.Declaration == f.Address)?.Where; if (where?.File != p.Name) continue;
             if (!f.Edits.Any(e => e.File == p.Name && e.Line - 1 >= from && e.Line - 1 <= to) && !(where.Value.Line - 1 >= from && where.Value.Line - 1 <= to)) continue;

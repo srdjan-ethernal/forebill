@@ -21,6 +21,8 @@ const string Help = """
                                       only what a change adds or solves. --strict
                                       ends with code 2 when it adds a problem
       brief <path>                    the three things to do first, in plain words
+      ready <path>                    can it go live? Eight questions, answered from the
+                                      code. --strict ends with code 2 on a no
       steps <path>                    all improvements in steps, one pull request each
       tell <folder> --since <commit>  what a change does, in plain words, ready for a
                                       pull request
@@ -88,8 +90,8 @@ const string Help = """
       --untrusted         ignore forebill.hcl in the folder, for code from strangers
 
     Prices ship with the program. Only "prices update", "modules fetch", "comment"
-    and "notify" use the network. "ask", "brief", "explain", "steps", "tell" and
-    "comment" use servers on this computer, if they run:
+    and "notify" use the network. "ask", "brief", "explain", "ready", "steps",
+    "tell" and "comment" use servers on this computer, if they run:
     FOREBILL_MODEL for money (default http://127.0.0.1:8080) and
     FOREBILL_GENERAL_MODEL for the other areas (default http://127.0.0.1:8081).
     """;
@@ -171,6 +173,11 @@ static async Task<int> Execute(string[] args)
         {
             if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
             var found = Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files)).ToList(); var habits = Habits.Of(Journal.Checks(s.Path), s.Config); return Output(Brief.Text(await Brief.Make(found, null, habits), found.Count, habits) + habits.Tips(), o);
+        }
+        case "ready":
+        {
+            if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
+            var ready = await Ready.Of(Fixes.Improve(s.Estimate, s.Config, s.Files), s.Estimate, s.Config, s.Files).InWords(); Output(ready.Text(), o); return o.Strict && ready.Blocked ? 2 : 0;
         }
         case "steps":
         {
@@ -322,11 +329,15 @@ static int Write(Session s, List<Fix> picked, Options o)
     // Nothing is written that Forebill itself can no longer read.
     if (project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } broken) throw new UserError($"nothing was written, because the new code could not be read: {broken.Message}");
     var after = Estimator.Run(project, s.Config);
-    foreach (var (name, text) in updated.Where(u => s.Files![u.Key] != u.Value))
+    foreach (var (name, text) in updated.Where(u => s.Files!.GetValueOrDefault(u.Key) != u.Value))
     {
         // Downloaded copies of other people's modules are not ours to change.
         if (name.StartsWith(".terraform/") || name.StartsWith(".forebill/")) continue;
-        File.WriteAllText(Path.Combine(s.Path, name), text); Console.WriteLine($"\nwrote {name}");
+        string full = Path.Combine(s.Path, name); bool added = !s.Files!.ContainsKey(name);
+        // A new file never takes the place of one that is there but was not read.
+        if (added && File.Exists(full)) { Console.WriteLine($"\nleft {name} as it is, because it is already there"); continue; }
+        if (added) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(full))!);
+        File.WriteAllText(full, text); Console.WriteLine($"\n{(added ? "added" : "wrote")} {name}");
     }
     Journal.Write(s.Path, picked);
     Console.WriteLine($"{(picked.Count == 1 ? "1 change" : $"{picked.Count} changes")}. Expected cost: {Report.Usd(s.Estimate.Total.Expected)} -> {Report.Usd(after.Total.Expected)} a month. See them with: forebill log {s.Path}");

@@ -214,7 +214,7 @@ public static partial class Fixes
         var result = files.ToDictionary(f => f.Key, f => f.Value);
         foreach (var g in fixes.SelectMany(f => f.Edits).Distinct().GroupBy(e => e.File))
         {
-            string text = files[g.Key]; int limit = text.Length + 1;
+            string text = files.GetValueOrDefault(g.Key) ?? ""; int limit = text.Length + 1;
             foreach (var e in g.OrderByDescending(e => e.Start).ThenByDescending(e => e.End))
             {
                 if (e.End > limit) continue;

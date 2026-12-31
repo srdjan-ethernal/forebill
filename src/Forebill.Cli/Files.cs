@@ -32,6 +32,7 @@ static class Files
         var files = new Dictionary<string, string>(); long size = 0;
         int pages = 0; Walk(path, "", true);
         if (Directory.Exists(Path.Combine(path, ".github", "workflows"))) Walk(Path.Combine(path, ".github", "workflows"), ".github/workflows/", false);
+        foreach (var name in new[] { "dependabot.yml", "dependabot.yaml", "renovate.json", "renovate.json5" }) if (File.Exists(Path.Combine(path, ".github", name))) files[".github/" + name] = "";
         if (Directory.Exists(Path.Combine(path, ".azure-pipelines"))) Walk(Path.Combine(path, ".azure-pipelines"), ".azure-pipelines/", true);
         foreach (var dir in new[] { ".terraform/modules", ".forebill/modules" })
             if (Directory.Exists(Path.Combine(path, dir))) Walk(Path.Combine(path, dir), dir + "/", true);
@@ -66,7 +67,7 @@ static class Files
         void Add(string full, string name)
         {
             var info = new FileInfo(full);
-            if (info.LinkTarget is not null) return; if (Estimation.Fixes.IsLock(name)) { files[name] = ""; return; }
+            if (info.LinkTarget is not null) return; if (Estimation.Fixes.IsMarker(name)) { files[name] = ""; return; }
             if (info.Length > 30_000_000) return;
             // Folders with generated documentation can hold thousands of pages. They must not stop the reading of the code.
             if (Estimation.Fixes.IsPage(name) && (info.Length > 1_000_000 || info.Name.StartsWith("forebill-") || pages++ >= 200)) return;

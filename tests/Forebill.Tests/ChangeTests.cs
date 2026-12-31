@@ -17,7 +17,7 @@ public class ChangeTests
     {
         string N(string s) => s.ReplaceLineEndings(nl); string text = N("# Shop\nFROM node:24-alpine\nWORKDIR /app\nCOPY . .\nRUN npm ci --omit=dev && npm run build\nEXPOSE 3000\nCMD node server.js\n");
         Assert.Equal(["image-context", "image-layers", "image-stop", "image-user"], Docker(text).Select(f => f.Check).Order(StringComparer.Ordinal));
-        string next = Write(text); Assert.Equal(N("# Shop\nFROM node:24-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nRUN npm run build\nEXPOSE 3000\nUSER node\nCMD [\"node\", \"server.js\"]\n"), next); Assert.DoesNotContain(Docker(next), f => f.Edits.Count > 0);
+        string next = Write(text); Assert.Equal(N("# Shop\nFROM node:24-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY . .\nRUN npm run build\nEXPOSE 3000\nUSER node\nCMD [\"node\", \"server.js\"]\n"), next); Assert.DoesNotContain(Docker(next, ".dockerignore"), f => f.Edits.Count > 0);
         Assert.Contains($"COPY requirements.txt ./{nl}RUN pip install --no-cache-dir -r requirements.txt{nl}COPY . .{nl}", Write(N("FROM python:3.14\nCOPY . .\nRUN pip install --no-cache-dir -r requirements.txt\nCMD [\"python\", \"a.py\"]\n")));
         Assert.Contains("USER $APP_UID", Write("FROM mcr.microsoft.com/dotnet/aspnet:10.0\nCOPY out /app\nENTRYPOINT [\"dotnet\", \"/app/a.dll\"]"));
     }

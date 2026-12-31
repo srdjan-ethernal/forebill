@@ -25,7 +25,7 @@ static class History
     // Most files are the same in every version, so each text is read from git once.
     static readonly Dictionary<string, string> Blobs = [];
     static string Blob(string root, string hash) => Blobs.TryGetValue(hash, out var text) ? text : Blobs[hash] = Git(root, "cat-file", "blob", hash);
-    static bool Ours(string f) => f.StartsWith(".github/workflows/") && f.Count(c => c == '/') == 2 || f.StartsWith(".azure-pipelines/") || !f.Split('/')[..^1].Any(d => d is "node_modules" or "bin" or "obj" || d.StartsWith('.') && d != "..");
+    static bool Ours(string f) => Fixes.IsUpdater(f) || f.StartsWith(".github/workflows/") && f.Count(c => c == '/') == 2 || f.StartsWith(".azure-pipelines/") || !f.Split('/')[..^1].Any(d => d is "node_modules" or "bin" or "obj" || d.StartsWith('.') && d != "..");
 
     public sealed record Quality(string Commit, string Date, string Subject, List<Fix> Open, Drift? Change);
     /// <summary>The open problems of the last versions, oldest first. Migrations are left out, because each one is an event and not a state.</summary>
@@ -57,7 +57,7 @@ static class History
         if (commit.StartsWith('-')) throw new UserError($"{commit} is not a commit");
         var files = new Dictionary<string, string>();
         var names = Git(root, "ls-tree", "-r", "-z", commit).Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(l => l.StartsWith("100")).Select(l => l.Split('\t', 2)).Select(l => (Name: l[1], Hash: l[0].Split(' ')[2])).Where(n => Source.Wants(n.Name) && !n.Name.EndsWith("forebill.hcl")).ToList();
-        void Take(string prefix) { foreach (var n in names.Where(n => n.Name.StartsWith(prefix))) { string rel = Path.GetRelativePath("/x/" + here, "/x/" + n.Name).Replace('\\', '/'); if (!files.ContainsKey(rel) && Ours(rel)) files[rel] = Fixes.IsLock(rel) ? "" : Blob(root, n.Hash); } }
+        void Take(string prefix) { foreach (var n in names.Where(n => n.Name.StartsWith(prefix))) { string rel = Path.GetRelativePath("/x/" + here, "/x/" + n.Name).Replace('\\', '/'); if (!files.ContainsKey(rel) && Ours(rel)) files[rel] = Fixes.IsMarker(rel) ? "" : Blob(root, n.Hash); } }
         Take(here);
         if (files.Keys.Any(k => k.EndsWith("package.json"))) foreach (var n in names.Where(n => Fixes.IsLock(n.Name) && n.Name[..(n.Name.LastIndexOf('/') + 1)] is var top && top.Length < here.Length && here.StartsWith(top))) files[Path.GetRelativePath("/x/" + here, "/x/" + n.Name).Replace('\\', '/')] = "";
         for (bool more = true; more;)
