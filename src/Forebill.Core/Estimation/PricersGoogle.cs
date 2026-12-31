@@ -38,7 +38,7 @@ public static partial class Estimator
     static readonly string[] GoogleFree =
     [
         "google_compute_network", "google_compute_subnetwork", "google_compute_firewall", "google_compute_route", "google_project", "google_service_account", "google_storage_bucket_", "google_compute_instance_template", "google_compute_region_instance_template", "google_compute_instance_iam", "google_compute_autoscaler", "google_compute_region_autoscaler",
-        "google_compute_health_check", "google_monitoring_alert_policy", "google_monitoring_notification_channel", "google_compute_attached_disk", "google_iam_", "google_organization_", "google_folder", "google_secret_manager_secret_iam", "google_compute_backend_", "google_compute_url_map", "google_compute_target_", "google_compute_ssl_", "google_compute_managed_ssl", "google_service_networking",
+        "google_compute_health_check", "google_monitoring_alert_policy", "google_monitoring_dashboard", "google_monitoring_notification_channel", "google_compute_attached_disk", "google_iam_", "google_organization_", "google_folder", "google_secret_manager_secret_iam", "google_compute_backend_", "google_compute_url_map", "google_compute_target_", "google_compute_ssl_", "google_compute_managed_ssl", "google_service_networking",
     ];
 
     static string GoogleDiskKey(string type) => "gcp/disk/" + type switch { "pd-standard" => "hdd", "pd-ssd" => "ssd", "pd-balanced" => "balanced", "pd-extreme" => "extreme", _ => throw new NotPricedException($"disk type {type} is not in the price data") };

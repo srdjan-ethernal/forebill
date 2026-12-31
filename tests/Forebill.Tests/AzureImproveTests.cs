@@ -82,10 +82,18 @@ public class AzureImproveTests
     public void Azure_changes_can_be_read_again_and_are_not_offered_twice()
     {
         var files = new Dictionary<string, string> { ["main.tf"] = Shop.ReplaceLineEndings("\n") }; var first = Find(files); var ready = first.Where(f => f.Edits.Count > 0).ToList();
-        foreach (var check in new[] { "database-growth", "database-standby", "database-logs", "alarm", "scaling-policy", "plain-http", "http2", "old-tls", "public-files", "file-versions" }) Assert.Contains(ready, f => f.Check == check);
+        foreach (var check in new[] { "database-growth", "database-standby", "database-logs", "alarm", "scaling-policy", "plain-http", "http2", "old-tls", "public-files", "file-versions", "dashboard" }) Assert.Contains(ready, f => f.Check == check);
         Assert.Single(first, f => f.Check == "open-port"); Assert.Equal(3, ready.Count(f => f.Check == "alarm")); Assert.True(ready.Single(f => f.Check == "database-standby").Saving.Expected < 0);
         var next = Fixes.Rewrite(files, ready); var project = Source.Load(next); Assert.Empty(project.Diagnostics); Assert.Empty(Find(next).Where(f => f.Edits.Count > 0).Select(f => f.Id));
         Assert.Equal(Estimator.Run(Source.Load(files)).NotPriced.Count(), Estimator.Run(project).NotPriced.Count());
+    }
+
+    [Fact]
+    public void Azure_dashboard_shows_the_parts_that_matter()
+    {
+        var files = new Dictionary<string, string> { ["main.tf"] = Shop }; var board = Find(files).Single(f => f.Check == "dashboard"); string text = board.Edits[0].New;
+        foreach (var part in new[] { "azurerm_portal_dashboard", "azurerm_postgresql_flexible_server.orders.id", "azurerm_linux_web_app.shop.id", "azurerm_redis_cache.cache.id", "storage_percent", "Http5xx" }) Assert.Contains(part, text);
+        Assert.Equal(0m, board.Saving.Expected); Assert.DoesNotContain(Find(new() { ["main.tf"] = Shop + "\nresource \"azurerm_portal_dashboard\" \"mine\" {\n  name = \"m\"\n}\n" }), f => f.Check == "dashboard");
     }
 
     [Fact]

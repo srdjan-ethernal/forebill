@@ -81,7 +81,7 @@ public static partial class Estimator
     [
         "azurerm_resource_group", "azurerm_virtual_network", "azurerm_subnet", "azurerm_network_", "azurerm_route", "azurerm_role_", "azurerm_user_assigned_identity", "azurerm_lb_", "azurerm_key_vault_", "azurerm_storage_container", "azurerm_storage_blob", "azurerm_storage_share", "azurerm_storage_queue", "azurerm_storage_table",
         "azurerm_private_dns_a", "azurerm_policy_", "azurerm_management_", "azurerm_mssql_server", "azurerm_mssql_firewall", "azurerm_postgresql_flexible_server_", "azurerm_mysql_flexible_server_", "azurerm_mysql_flexible_database", "azurerm_linux_web_app", "azurerm_windows_web_app", "azurerm_monitor_diagnostic_setting", "azurerm_servicebus_", "azurerm_eventhub",
-        "azurerm_container_app_environment", "azurerm_cosmosdb_account", "azurerm_virtual_machine_data_disk_attachment", "azurerm_availability_set", "azurerm_proximity", "azurerm_monitor_autoscale_setting", "azurerm_monitor_metric_alert", "azurerm_monitor_action_group", "azurerm_resource_provider", "azurerm_subscription", "azurerm_federated_identity", "azurerm_nat_gateway_", "azurerm_subnet_",
+        "azurerm_container_app_environment", "azurerm_cosmosdb_account", "azurerm_virtual_machine_data_disk_attachment", "azurerm_availability_set", "azurerm_proximity", "azurerm_monitor_autoscale_setting", "azurerm_monitor_metric_alert", "azurerm_portal_dashboard", "azurerm_monitor_action_group", "azurerm_resource_provider", "azurerm_subscription", "azurerm_federated_identity", "azurerm_nat_gateway_", "azurerm_subnet_",
         "azurerm_managed_", "azurerm_application_security_group", "azurerm_app_service_", "azurerm_dns_a", "azurerm_consumption_budget",
     ];
 

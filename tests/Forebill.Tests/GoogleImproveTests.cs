@@ -72,11 +72,19 @@ public class GoogleImproveTests
     public void Google_changes_can_be_read_again_and_are_not_offered_twice()
     {
         var files = new Dictionary<string, string> { ["main.tf"] = Shop.ReplaceLineEndings("\n") }; var first = Find(files); var ready = first.Where(f => f.Edits.Count > 0).ToList();
-        Assert.Equal(["access-logs", "alarm", "alarm", "compression", "database-backup", "database-growth", "file-versions", "network-logs", "private-path", "public-files", "scaling-policy"], ready.Select(f => f.Check).Order());
+        Assert.Equal(["access-logs", "alarm", "alarm", "compression", "dashboard", "database-backup", "database-growth", "file-versions", "network-logs", "private-path", "public-files", "scaling-policy"], ready.Select(f => f.Check).Order());
         Assert.Equal("google_compute_firewall.ssh", Assert.Single(first, f => f.Check == "open-port").Address);
         var next = Fixes.Rewrite(files, ready); var project = Source.Load(next); Assert.Empty(project.Diagnostics); Assert.Empty(Find(next).Where(f => f.Edits.Count > 0).Select(f => f.Id));
         Assert.Contains("  settings {\n    disk_autoresize = true".Replace("disk_autoresize = true", "backup_configuration {\n      enabled = true\n    }"), next["main.tf"]);
         Assert.Equal(Estimator.Run(Source.Load(files)).NotPriced.Count(), Estimator.Run(project).NotPriced.Count());
+    }
+
+    [Fact]
+    public void Google_dashboard_shows_the_parts_that_matter()
+    {
+        var files = new Dictionary<string, string> { ["main.tf"] = Shop }; var board = Find(files).Single(f => f.Check == "dashboard"); string text = board.Edits[0].New;
+        Assert.Contains("google_monitoring_dashboard", text); Assert.Contains("${google_sql_database_instance.orders.project}:${google_sql_database_instance.orders.name}", text); Assert.Contains("cloudsql.googleapis.com/database/disk/utilization", text);
+        Assert.DoesNotContain(Find(new() { ["main.tf"] = Shop + "\nresource \"google_monitoring_dashboard\" \"mine\" {\n  dashboard_json = \"{}\"\n}\n" }), f => f.Check == "dashboard");
     }
 
     [Fact]

@@ -8,7 +8,7 @@ Try it in the browser: https://srdjan-ethernal.github.io/forebill/ (with a one-m
 
 - **AI first.** Ask in plain words. Two language models on your own computer work out what you mean: a general one sorts the question into an area, and our own picks the command for questions about money. Built-in checks find the problems, and the amounts come from the price lists. Our model is not a public download yet.
 - **Eight areas.** Cost, speed, network, interface, reliability, logs, security and delivery. `forebill review` lists what to improve and `--apply` writes it.
-- **It adds what is missing.** Log groups, alarms and a CloudWatch dashboard for your own databases, load balancers and functions.
+- **It adds what is missing.** Logs, alarms and one dashboard for your own databases, load balancers and applications, in AWS, Azure and Google Cloud. The dashboards for Azure and Google Cloud pass `terraform validate`, but have not been opened in a real account.
 - **Every change is logged.** `forebill log` shows what was written, where and when. The web version can undo it.
 - **A range, not one number.** What the code fixes is certain. What depends on traffic has a low, expected and high amount, and says where the assumption comes from.
 - **Every price can be checked.** Each line shows quantity, unit price and the SKU of the provider.

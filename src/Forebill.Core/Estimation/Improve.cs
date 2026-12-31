@@ -481,7 +481,7 @@ public static partial class Fixes
                     break;
             }
         }
-        if (files is not null) { Dashboard(); foreach (var f in Texts(files, x => Allowed(x, null))) result.Add(f); Clusters(); }
+        if (files is not null) { Dashboard(); AzureDashboard(); GoogleDashboard(); foreach (var f in Texts(files, x => Allowed(x, null))) result.Add(f); Clusters(); }
         return [.. result.OrderBy(f => Improvements[f.Check].Weight).ThenBy(f => f.Edits.Count == 0).ThenBy(f => f.Risk).ThenBy(f => f.Area)];
 
         void Clusters()
@@ -518,14 +518,85 @@ public static partial class Fixes
                 }
             }
             if (seen.Count == 0) return;
-            seen = [.. seen.Take(12)]; var main = seen[0].R; var last = res.Last(r => r.Declared?.File == main.Declared!.Value.File && !r.Address.StartsWith("module.") && r.Openings.ContainsKey(""));
-            string file = main.Declared!.Value.File, src = files[file], nl = src.Contains("\r\n") ? "\r\n" : "\n"; int end = res.Where(r => r.Declared?.File == file && r.Openings.ContainsKey("")).Max(r => r.Openings[""].Span.End);
+            seen = [.. seen.Take(12)]; var main = seen[0].R;
             var b = new StringBuilder($"resource \"aws_cloudwatch_dashboard\" \"overview\" {{\n  dashboard_name = \"{main.Declaration.Split('.')[1].Replace('_', '-')}-overview\"\n\n  dashboard_body = jsonencode({{\n    widgets = [\n");
             for (int i = 0; i < seen.Count; i++)
                 b.Append($"      {{\n        type = \"metric\", x = {i % 2 * 12}, y = {i / 2 * 6}, width = 12, height = 6\n        properties = {{\n          title  = \"{seen[i].Title}\"\n          region = \"{main.Region}\"\n          stat   = \"{seen[i].Stat}\"\n          period = 300\n          metrics = [\n{string.Concat(seen[i].Lines.Select(l => $"            {l},\n"))}          ]\n        }}\n      }},\n");
             b.Append("    ]\n  })\n}");
             var cost = Estimator.Price(project, new Resource { Address = "aws_cloudwatch_dashboard.new", Type = "aws_cloudwatch_dashboard", Region = main.Region, Values = [] }, config).Total;
-            result.Add(new("project/dashboard", "aws_cloudwatch_dashboard.overview", "One screen for the whole project", $"{seen.Count} charts: {string.Join(", ", seen.Select(s => s.Title).Take(4))}{(seen.Count > 4 ? " and more" : "")}. AWS gives the first three dashboards of an account for free. The name must be new in your account.", Risk.Safe, default(Money) - cost, [new(file, src[..end].Count(c => c == '\n') + 1, end, end, "", nl + nl + b.ToString().ReplaceLineEndings(nl))], null, []) { Area = Area.Logs });
+            Board("project/dashboard", "aws_cloudwatch_dashboard.overview", main, [.. seen.Select(s => s.Title)], "AWS gives the first three dashboards of an account for free. The name must be new in your account.", default(Money) - cost, b.ToString());
+        }
+
+        // The production parts of a cloud that stand in the main project.
+        IEnumerable<Resource> Parts(string cloud) => res.Where(r => r.Type.StartsWith(cloud) && r.Address == r.Declaration && !r.Address.StartsWith("module.") && r.Declared?.File is { } f && (f.EndsWith(".tf") || f.EndsWith(".tofu")) && config.IsProduction(r));
+        // Written after the last resource of the file with the first chart.
+        void Board(string id, string address, Resource main, List<string> titles, string note, Money saving, string text)
+        {
+            string file = main.Declared!.Value.File, src = files[file], nl = src.Contains("\r\n") ? "\r\n" : "\n"; int end = res.Where(r => r.Declared?.File == file && r.Openings.ContainsKey("")).Max(r => r.Openings[""].Span.End);
+            result.Add(new(id, address, "One screen for the whole project", $"{(titles.Count == 1 ? "1 chart" : $"{titles.Count} charts")}: {string.Join(", ", titles.Take(4))}{(titles.Count > 4 ? " and more" : "")}. {note}", Risk.Safe, saving, [new(file, src[..end].Count(c => c == '\n') + 1, end, end, "", nl + nl + text.ReplaceLineEndings(nl))], null, []) { Area = Area.Logs });
+        }
+
+        void AzureDashboard()
+        {
+            if (Any("azurerm_portal_dashboard") || Any("azurerm_dashboard") || !Allowed("dashboard", null)) return;
+            var seen = new List<(Resource R, string Title, string Space, (string Metric, int How, string Label)[] Lines)>(); const int sum = 1, most = 3, mean = 4;
+            foreach (var r in Parts("azurerm_").Where(r => r.Get("resource_group_name") is not null && r.Get("location") is not null))
+            {
+                string n = r.Declaration.Split('.')[1];
+                switch (r.Type)
+                {
+                    case "azurerm_linux_web_app" or "azurerm_windows_web_app":
+                        seen.Add((r, $"{n}: requests and errors", "microsoft.web/sites", [("Requests", sum, "Requests"), ("Http5xx", sum, "Server errors")]));
+                        seen.Add((r, $"{n}: answer time in seconds", "microsoft.web/sites", [("HttpResponseTime", mean, "Answer time")])); break;
+                    case "azurerm_service_plan": seen.Add((r, $"{n}: processor and memory %", "microsoft.web/serverfarms", [("CpuPercentage", mean, "Processor"), ("MemoryPercentage", mean, "Memory")])); break;
+                    case "azurerm_postgresql_flexible_server" or "azurerm_mysql_flexible_server":
+                        string db = r.Type.Contains("mysql") ? "microsoft.dbformysql/flexibleservers" : "microsoft.dbforpostgresql/flexibleservers";
+                        seen.Add((r, $"{n}: processor and disk %", db, [("cpu_percent", mean, "Processor"), ("storage_percent", mean, "Disk")])); seen.Add((r, $"{n}: connections", db, [("active_connections", mean, "Connections")])); break;
+                    case "azurerm_redis_cache": seen.Add((r, $"{n}: memory and processor %", "microsoft.cache/redis", [("usedmemorypercentage", most, "Memory"), ("percentProcessorTime", most, "Processor")])); break;
+                    case "azurerm_linux_virtual_machine" or "azurerm_windows_virtual_machine": seen.Add((r, $"{n}: processor %", "microsoft.compute/virtualmachines", [("Percentage CPU", mean, "Processor")])); break;
+                    case "azurerm_linux_virtual_machine_scale_set" or "azurerm_windows_virtual_machine_scale_set": seen.Add((r, $"{n}: processor %", "microsoft.compute/virtualmachinescalesets", [("Percentage CPU", mean, "Processor")])); break;
+                }
+            }
+            // A database has no resource group of its own, so it cannot come first.
+            if (seen.Count == 0) return;
+            foreach (var r in Parts("azurerm_mssql_database")) seen.Add((r, $"{r.Declaration.Split('.')[1]}: processor and disk %", "microsoft.sql/servers/databases", [("cpu_percent", mean, "Processor"), ("storage_percent", most, "Disk")]));
+            seen = [.. seen.Take(12)]; var main = seen[0].R; string first = main.Declaration;
+            var b = new StringBuilder($"resource \"azurerm_portal_dashboard\" \"overview\" {{\n  name                = \"{first.Split('.')[1].Replace('_', '-')}-overview\"\n  resource_group_name = {first}.resource_group_name\n  location            = {first}.location\n\n  dashboard_properties = jsonencode({{\n    lenses = {{\n      \"0\" = {{\n        order = 0\n        parts = {{\n");
+            for (int i = 0; i < seen.Count; i++)
+                b.Append($"          \"{i}\" = {{\n            position = {{ x = {i % 2 * 8}, y = {i / 2 * 4}, colSpan = 8, rowSpan = 4 }}\n            metadata = {{\n              type   = \"Extension/HubsExtension/PartType/MonitorChartPart\"\n              inputs = [{{ name = \"options\", isOptional = true }}, {{ name = \"sharedTimeRange\", isOptional = true }}]\n              settings = {{ content = {{ options = {{ chart = {{\n                title         = \"{seen[i].Title}\"\n                titleKind     = 2\n                visualization = {{ chartType = 2 }}\n                metrics = [\n{string.Concat(seen[i].Lines.Select(l => $"                  {{ resourceMetadata = {{ id = {seen[i].R.Declaration}.id }}, namespace = \"{seen[i].Space}\", name = \"{l.Metric}\", aggregationType = {l.How}, metricVisualization = {{ displayName = \"{l.Label}\" }} }},\n"))}                ]\n              }} }} }} }}\n            }}\n          }}\n");
+            b.Append("        }\n      }\n    }\n    metadata = {\n      model = {\n        timeRange = {\n          type  = \"MsPortalFx.Composition.Configuration.ValueTypes.TimeRange\"\n          value = { relative = { duration = 24, timeUnit = 1 } }\n        }\n      }\n    }\n  })\n}");
+            Board("project/azure/dashboard", "azurerm_portal_dashboard.overview", main, [.. seen.Select(s => s.Title)], "It opens under Dashboard in the Azure portal and shows the last 24 hours.", default, b.ToString());
+        }
+
+        void GoogleDashboard()
+        {
+            if (Any("google_monitoring_dashboard") || !Allowed("dashboard", null)) return;
+            var seen = new List<(Resource R, string Title, (string Filter, string Align, string Reduce, string By)[] Lines)>();
+            foreach (var r in Parts("google_"))
+            {
+                string a = r.Declaration, n = a.Split('.')[1]; string F(string type, string label, string value, string metric) => $"resource.type = \\\"{type}\\\" AND {label} = \\\"{value}\\\" AND metric.type = \\\"{metric}\\\"";
+                switch (r.Type)
+                {
+                    case "google_sql_database_instance":
+                        string id = $"${{{a}.project}}:${{{a}.name}}"; const string sql = "cloudsql_database", label = "resource.labels.database_id";
+                        seen.Add((r, $"{n}: processor and disk, 1 is full", [(F(sql, label, id, "cloudsql.googleapis.com/database/cpu/utilization"), "ALIGN_MEAN", "", ""), (F(sql, label, id, "cloudsql.googleapis.com/database/disk/utilization"), "ALIGN_MEAN", "", "")])); break;
+                    case "google_compute_backend_service":
+                        seen.Add((r, $"{n}: requests each second by answer", [(F("https_lb_rule", "resource.labels.backend_target_name", $"${{{a}.name}}", "loadbalancing.googleapis.com/https/request_count"), "ALIGN_RATE", "REDUCE_SUM", "metric.labels.response_code_class")]));
+                        seen.Add((r, $"{n}: answer time in milliseconds, slowest 5%", [(F("https_lb_rule", "resource.labels.backend_target_name", $"${{{a}.name}}", "loadbalancing.googleapis.com/https/total_latencies"), "ALIGN_DELTA", "REDUCE_PERCENTILE_95", "")])); break;
+                    case "google_cloud_run_v2_service" or "google_cloud_run_service":
+                        seen.Add((r, $"{n}: requests each second by answer", [(F("cloud_run_revision", "resource.labels.service_name", $"${{{a}.name}}", "run.googleapis.com/request_count"), "ALIGN_RATE", "REDUCE_SUM", "metric.labels.response_code_class")])); break;
+                    case "google_compute_instance": seen.Add((r, $"{n}: processor, 1 is full", [(F("gce_instance", "resource.labels.instance_id", $"${{{a}.instance_id}}", "compute.googleapis.com/instance/cpu/utilization"), "ALIGN_MEAN", "", "")])); break;
+                    case "google_compute_instance_group_manager" or "google_compute_region_instance_group_manager":
+                        seen.Add((r, $"{n}: processor, 1 is full", [(F("gce_instance", "metadata.system_labels.instance_group", $"${{{a}.name}}", "compute.googleapis.com/instance/cpu/utilization"), "ALIGN_MEAN", "REDUCE_MEAN", "")])); break;
+                }
+            }
+            if (seen.Count == 0) return;
+            seen = [.. seen.Take(12)]; var main = seen[0].R; string first = main.Declaration;
+            var b = new StringBuilder($"resource \"google_monitoring_dashboard\" \"overview\" {{\n  dashboard_json = jsonencode({{\n    displayName = \"{first.Split('.')[1].Replace('_', '-')} overview\"\n    mosaicLayout = {{\n      columns = 12\n      tiles = [\n");
+            for (int i = 0; i < seen.Count; i++)
+                b.Append($"        {{\n          xPos = {i % 2 * 6}, yPos = {i / 2 * 4}, width = 6, height = 4\n          widget = {{\n            title = \"{seen[i].Title}\"\n            xyChart = {{\n              dataSets = [\n{string.Concat(seen[i].Lines.Select(l => $"                {{\n                  plotType = \"LINE\"\n                  timeSeriesQuery = {{ timeSeriesFilter = {{\n                    filter      = \"{l.Filter}\"\n                    aggregation = {{ alignmentPeriod = \"300s\", perSeriesAligner = \"{l.Align}\"{(l.Reduce == "" ? "" : $", crossSeriesReducer = \"{l.Reduce}\"")}{(l.By == "" ? "" : $", groupByFields = [\"{l.By}\"]")} }}\n                  }} }}\n                }},\n"))}              ]\n            }}\n          }}\n        }},\n");
+            b.Append("      ]\n    }\n  })\n}");
+            Board("project/google/dashboard", "google_monitoring_dashboard.overview", main, [.. seen.Select(s => s.Title)], "It opens under Dashboards in Cloud Monitoring.", default, b.ToString());
         }
     }
 
