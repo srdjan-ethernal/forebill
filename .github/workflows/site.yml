@@ -27,6 +27,15 @@ jobs:
           sed -i 's|<base href="/" />|<base href="/forebill/" />|' out/wwwroot/index.html
           grep -q '<base href="/forebill/" />' out/wwwroot/index.html
           cp out/wwwroot/index.html out/wwwroot/404.html
+          # A file for every page, so a direct link answers 200 and not 404
+          for page in src/Forebill.Web/Pages/*.razor; do
+            name=$(sed -n 's|.*@page "/\([a-z0-9-]*\)".*|\1|p' "$page" | head -1)
+            title=$(sed -n 's|.*<PageTitle>\(.*\)</PageTitle>.*|\1|p' "$page" | head -1)
+            case "$name" in ""|not-found) continue ;; esac
+            sed "s|<title>.*</title>|<title>${title:-Forebill}</title>|" out/wwwroot/index.html > "out/wwwroot/$name.html"
+          done
+          test -s out/wwwroot/overview.html
+          test -s out/wwwroot/estimate.html
           touch out/wwwroot/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with: { path: out/wwwroot }
