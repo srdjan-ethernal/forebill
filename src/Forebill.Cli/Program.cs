@@ -17,6 +17,10 @@ const string Help = """
       review <path> [--area <name>]   what to improve: cost, speed, network, interface,
                                       reliability, logs, security and delivery
       review <folder> --apply         write the improvements into the code
+      review <folder> --since <commit>
+                                      only what a change adds or solves. --strict
+                                      ends with code 2 when it adds a problem
+      brief <path>                    the three things to do first, in plain words
       log <folder>                    every change that Forebill wrote, and when
 
     Cost
@@ -75,7 +79,7 @@ const string Help = """
       --untrusted         ignore forebill.hcl in the folder, for code from strangers
 
     Prices ship with the program. Only "prices update", "modules fetch", "comment"
-    and "notify" use the network. "ask" uses two servers on this computer:
+    and "notify" use the network. "ask" and "brief" use servers on this computer:
     FOREBILL_MODEL for money (default http://127.0.0.1:8080) and
     FOREBILL_GENERAL_MODEL for the other areas (default http://127.0.0.1:8081).
     """;
@@ -126,15 +130,17 @@ static async Task<int> Execute(string[] args)
         case "estimate" when paths.Count > 1: return Several(paths, o);
         case "estimate" or "diff" or "comment" or "notify":
         {
-            Comparison? diff = null;
+            Comparison? diff = null; Drift? drift = null;
             if (command == "diff" || paths.Count > 1 || o.Since is not null)
             {
-                var before = o.Since is { } since ? Source.Load(History.At(paths[^1], since), s.Region) : paths.Count >= 2 ? Files.Load(paths[0], s.Region, o.VarFiles).Project : s.Project.Before ?? throw new UserError("diff needs two folders, one plan file, or --since <commit>");
+                var from = o.Since is { } since ? History.Load(paths[^1], since, s.Region) : paths.Count >= 2 ? Files.Load(paths[0], s.Region, o.VarFiles) : null;
+                var before = from?.Project ?? s.Project.Before ?? throw new UserError("diff needs two folders, one plan file, or --since <commit>");
                 if (before.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } broken) throw new UserError($"the old version could not be read: {broken.Message}");
-                diff = Comparison.Of(Estimator.Run(before, s.Config), s.Estimate);
+                var old = Estimator.Run(before, s.Config); diff = Comparison.Of(old, s.Estimate);
+                if (command == "comment" && from?.Files is not null && s.Files is not null) drift = Drift.Of(Fixes.Improve(old, s.Config, from.Files), Fixes.Improve(s.Estimate, s.Config, s.Files));
             }
             var fixes = Fixes.Find(s.Estimate, s.Config, s.Files); var rules = Policy.Check(s.Estimate, s.Config, diff, fixes, s.Files);
-            if (command == "comment") { await Post.Comment(o.Platform, o.Repo, o.Pr, o.Tag, Report.Markdown(s.Estimate, fixes, rules, diff)); Console.WriteLine("The comment is written."); }
+            if (command == "comment") { await Post.Comment(o.Platform, o.Repo, o.Pr, o.Tag, Report.Markdown(s.Estimate, fixes, rules, diff, drift)); Console.WriteLine("The comment is written."); }
             else if (command == "notify") { await Post.Notify(Report.As("slack", s.Estimate, fixes, rules, diff)); Console.WriteLine("The message is sent."); }
             else
             {
@@ -151,6 +157,11 @@ static async Task<int> Execute(string[] args)
             return Output(o.Format == "targets" ? Report.As("targets", s.Estimate, [], [], null) : Table(["resource", "expected", "share"], s.Estimate.Resources.Where(r => r.Lines.Count > 0).OrderByDescending(r => r.Total.Expected).Take(o.Count ?? 10).Select(r => new[] { r.Resource.Address, Report.Usd(r.Total.Expected), s.Estimate.Total.Expected == 0 ? "" : $"{r.Total.Expected / s.Estimate.Total.Expected * 100:0}%" })), o);
         case "fix": return Fix(s, o);
         case "review": return Review(s, o);
+        case "brief":
+        {
+            if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
+            var found = Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files)).ToList(); return Output(Brief.Text(await Brief.Make(found), found.Count), o);
+        }
         case "fit":
         {
             var r = Analysis.Fit(s.Estimate, s.Config, (o.Budget ?? throw new UserError("fit needs --budget <amount>")) / Report.Rate, s.Files);
@@ -280,6 +291,15 @@ static int Review(Session s, Options o)
     if (!Fixes.TryArea(o.Area, out var area)) throw new UserError($"--area must be all, {string.Join(", ", Enum.GetNames<Area>().Select(n => n.ToLowerInvariant()))}");
     if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } broken) throw new UserError(broken.Message);
     var all = Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files)).Where(f => area is null || f.Area == area).ToList();
+    if (o.Strict && o.Since is null) throw new UserError("--strict needs --since <commit>");
+    if (o.Since is { } since)
+    {
+        if (o.Apply) throw new UserError("--apply writes into the whole folder. Use it without --since");
+        if (s.Files is null) throw new UserError("--since needs a folder in git");
+        var old = History.Load(s.Path, since, s.Region); if (old.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } bad) throw new UserError($"the old version could not be read: {bad.Message}");
+        var was = Estimator.Run(old.Project, s.Config); var drift = Drift.Of([.. Fixes.Improve(was, s.Config, old.Files).Concat(Fixes.Find(was, s.Config, old.Files)).Where(f => area is null || f.Area == area)], all);
+        Output(o.Format switch { "json" => Report.Json(s.Estimate, drift.Added, [], null), "text" => Report.Change(drift), _ => throw new UserError("review --since writes text or json") }, o); return o.Strict && drift.Added.Count > 0 ? 2 : 0;
+    }
     if (!o.Apply) return Output(o.Format == "json" ? Report.Json(s.Estimate, all, [], null) : Report.Review(all), o);
     if (s.Files is null) throw new UserError("review --apply needs a folder with code");
     var picked = Fixes.Pick(all.Where(f => f.Edits.Count > 0), o.Risk == "check" ? Risk.Check : Risk.Safe);

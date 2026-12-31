@@ -47,7 +47,7 @@ public sealed class Workbench
     {
         Reset();
         if (!files.Any(f => IsCode(f.Path)) && files.FirstOrDefault(f => IsPlan(f.Path, f.Text)) is { } plan) (Plan, PlanName) = (plan.Text, plan.Path);
-        foreach (var f in files) if (!IsPlan(f.Path, f.Text) && (IsCode(f.Path) || f.Path.EndsWith(".tfvars") || f.Path.EndsWith(".hcl") || f.Path.EndsWith("modules.json") || Estimation.Fixes.IsPage(f.Path) || Estimation.Fixes.IsDockerfile(f.Path) || Estimation.Fixes.IsPipeline(f.Path) || Source.IsCode(f.Text, f.Path))) Files[f.Path] = f.Text;
+        foreach (var f in files) if (!IsPlan(f.Path, f.Text) && (IsCode(f.Path) || f.Path.EndsWith(".tfvars") || f.Path.EndsWith(".hcl") || f.Path.EndsWith("modules.json") || Estimation.Fixes.IsText(f.Path) || Source.IsCode(f.Text, f.Path))) Files[f.Path] = f.Text;
         var folders = Folders;
         Root = folders.Contains("") ? "" : folders.OrderBy(f => f.Count(c => c == '/')).ThenBy(f => f.Contains("module")).FirstOrDefault() ?? "";
         Current = Files.Keys.Where(k => IsCode(k) || Folders.Count == 0 && !k.EndsWith(".hcl")).OrderBy(k => FolderOf(k) != Root).ThenBy(k => !k.EndsWith("main.tf")).FirstOrDefault() ?? Files.Keys.FirstOrDefault();

@@ -84,7 +84,7 @@ public static class Ask
     static readonly string[] Kinds = ["money", "speed", "network", "interface", "reliability", "logs", "security", "delivery", "everything", "other"];
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(2) };
     static string Own => Environment.GetEnvironmentVariable("FOREBILL_MODEL") ?? "http://127.0.0.1:8080";
-    static string General => Environment.GetEnvironmentVariable("FOREBILL_GENERAL_MODEL") ?? "http://127.0.0.1:8081";
+    internal static string General => Environment.GetEnvironmentVariable("FOREBILL_GENERAL_MODEL") ?? "http://127.0.0.1:8081";
 
     /// <summary>The command line that answers the question, or a text for the person when there is none.</summary>
     public static async Task<(string[]? Command, string? Say)> Choose(string path, string context, string question, HttpClient? client = null)
@@ -106,12 +106,12 @@ public static class Ask
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return (null, "The model gave no usable answer. Ask in other words."); }
     }
 
-    static async Task<string> Complete(string server, string system, string user, JsonObject schema, HttpClient? client)
+    internal static async Task<string> Complete(string server, string system, string user, JsonObject schema, HttpClient? client, int length = 120)
     {
         var body = new JsonObject
         {
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = system.ReplaceLineEndings("\n") }, new JsonObject { ["role"] = "user", ["content"] = user }),
-            ["temperature"] = 0, ["max_tokens"] = 120, ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false },
+            ["temperature"] = 0, ["max_tokens"] = length, ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false },
             ["response_format"] = new JsonObject { ["type"] = "json_schema", ["json_schema"] = new JsonObject { ["name"] = "command", ["schema"] = schema } },
         };
         using var answer = await (client ?? Http).PostAsync(server.TrimEnd('/') + "/v1/chat/completions", new StringContent(body.ToJsonString(), global::System.Text.Encoding.UTF8, "application/json"));

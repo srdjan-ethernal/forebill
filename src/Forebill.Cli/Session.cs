@@ -11,7 +11,7 @@ sealed record Options
     public string Format { get; set; } = "text"; public string Region { get; set; } = ""; public string Risk { get; set; } = "safe"; public string Platform { get; set; } = ""; public string Repo { get; set; } = ""; public string Pr { get; set; } = ""; public string Tag { get; set; } = "default";
     public string Area { get; set; } = "all"; public string? Config { get; set; } public string? Out { get; set; } public string? By { get; set; } public string? Currency { get; set; } public string? Since { get; set; } public string? Bill { get; set; }
     public decimal? Budget { get; set; } public decimal? Users { get; set; } public decimal Growth { get; set; } public int? Count { get; set; }
-    public bool Details { get; set; } public bool Apply { get; set; } public bool Untrusted { get; set; } public bool Help { get; set; }
+    public bool Details { get; set; } public bool Apply { get; set; } public bool Strict { get; set; } public bool Untrusted { get; set; } public bool Help { get; set; }
 
     public static Options Read(string[] args)
     {
@@ -28,7 +28,7 @@ sealed record Options
                 case "--risk": o.Risk = Value(); if (o.Risk is not ("safe" or "check")) throw new UserError("--risk must be safe or check"); break;
                 case "--budget": o.Budget = Number(); break; case "--growth": o.Growth = Number(); break; case "--set": o.Sets.Add(Value()); break; case "--users": o.Users = Number(); break; case "--count" or "--months": o.Count = (int)Math.Min(500, Number()); break;
                 case "--platform": o.Platform = Value(); break; case "--repo": o.Repo = Value(); break; case "--pr": o.Pr = Value(); break; case "--tag": o.Tag = Value(); break;
-                case "--details": o.Details = true; break; case "--apply": o.Apply = true; break; case "--untrusted": o.Untrusted = true; break; case "-h" or "--help": o.Help = true; break;
+                case "--details": o.Details = true; break; case "--apply": o.Apply = true; break; case "--strict": o.Strict = true; break; case "--untrusted": o.Untrusted = true; break; case "-h" or "--help": o.Help = true; break;
                 case ['-', ..]: throw new UserError($"unknown option {args[i]}. Try --help");
                 default: o.Rest.Add(args[i]); break;
             }

@@ -1,8 +1,8 @@
 # Forebill
 
-AI that improves your DevOps. Forebill reads infrastructure code, pipelines, Dockerfiles and web pages, finds what is slow, fragile, unsafe or too expensive, and writes the change into the code. You see the effect on the bill before you apply it.
+AI that improves your DevOps. Forebill reads infrastructure code, pipelines, Dockerfiles, Docker Compose files and web pages, finds what is slow, fragile, unsafe or too expensive, and writes the change into the code. You see the effect on the bill before you apply it.
 
-Prices cover AWS, Azure, Google Cloud and Kubernetes. The checks for speed, network, reliability, logs and security go deepest for AWS in Terraform. Azure covers databases, web apps, storage, Redis, key vaults, clusters and open ports. Google Cloud covers Cloud SQL, storage, networks, load balancers, machine groups and open ports. Kubernetes covers rights, secrets, images, memory, copies, maintenance and open services. Pipelines are read for GitHub, GitLab and Azure DevOps. For GitLab, Forebill writes a cache for npm and pip and lets jobs that only build or test be stopped. For Azure DevOps it writes the cache.
+Prices cover AWS, Azure, Google Cloud and Kubernetes. The checks for speed, network, reliability, logs and security go deepest for AWS in Terraform. Azure covers databases, web apps, storage, Redis, key vaults, clusters and open ports. Google Cloud covers Cloud SQL, storage, networks, load balancers, machine groups and open ports. Kubernetes covers rights, secrets, images, memory, copies, maintenance and open services. Pipelines are read for GitHub, GitLab and Azure DevOps. For GitLab, Forebill writes a cache for npm and pip and lets jobs that only build or test be stopped. For Azure DevOps it writes the cache. Docker Compose covers open database ports, secrets, moving versions, restarts, logs that fill the disk and databases without a place for their data.
 
 Try it in the browser: https://srdjan-ethernal.github.io/forebill/ (with a one-minute film)
 
@@ -35,6 +35,8 @@ dotnet test tests/Forebill.Tests
 |---|---|
 | `review --area security` | What can be better? Without `--area` it covers all eight areas |
 | `review --apply` | Writes the safe improvements into the code. `--risk check` also writes those you should check first |
+| `review --since main` | What does this change add or solve? Older problems are only counted. `--strict` ends with code 2 when it adds one, so a pipeline can stop it |
+| `brief` | What should I do first? A general language model on port 8081 picks three of the problems that the checks found and says why in plain words. Without a model you get the order of the checks |
 | `log` | What did Forebill change in this folder? |
 | `estimate`, `top` | What does it cost, and what costs most? Group with `--by module`, `service`, `region`, `file` or `tag:Team` |
 | `diff` | What does this change do to the bill? Two folders, a plan, or `--since <commit>` |
@@ -68,11 +70,12 @@ Exit codes: 0 fine, 1 the input could not be read, 2 a rule blocks the change.
 | CDK | `cdk synth`, then the `cdk.out` folder |
 | ARM, Bicep | The template. For Bicep run `bicep build` first |
 | Pulumi | `pulumi preview --json > preview.json` |
+| Docker Compose | `compose.yml`, `docker-compose.yml` and files that add to them. Checks only, no price |
 | Kubernetes | Manifests. For Helm run `helm template` first. The cost is the share of a node, set in `forebill.hcl` |
 
 ## Where you work
 
-- **Pull requests.** `forebill comment` writes one comment and keeps it current on GitHub, GitLab, Bitbucket and Azure DevOps. See `docs/github-action.yml` and `docs/other-pipelines.md`. `docs/github-autofix.yml` opens a weekly pull request with safe savings.
+- **Pull requests.** `forebill comment` writes one comment with the cost, the problems that the change adds and those it solves, and keeps it current on GitHub, GitLab, Bitbucket and Azure DevOps. See `docs/github-action.yml` and `docs/other-pipelines.md`. `docs/github-autofix.yml` opens a weekly pull request with safe savings.
 - **Slack and Teams.** `forebill notify`.
 - **AI assistants.** `forebill mcp` is an MCP server. In Claude Code: `claude mcp add forebill -- forebill mcp`. This repository is also a Claude Code plugin with a skill.
 - **Editors.** `forebill lsp` is a language server: the cost above each resource, details on hover, and savings as quick fixes. A small VS Code extension is in `editors/vscode`.

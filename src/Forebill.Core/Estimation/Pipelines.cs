@@ -38,6 +38,18 @@ public static partial class Fixes
     static IEnumerable<(string Key, YamlNode Value)> Entries(YamlNode? n) => n is YamlMappingNode m ? m.Children.Where(c => c.Key is YamlScalarNode).Select(c => (((YamlScalarNode)c.Key).Value ?? "", c.Value)) : [];
     static IEnumerable<YamlNode> Nodes(YamlNode n) => n switch { YamlMappingNode m => m.Children.SelectMany(c => Nodes(c.Value)).Prepend(n), YamlSequenceNode s => s.Children.SelectMany(Nodes).Prepend(n), _ => [n] };
 
+    /// <summary>Names whose value looks like a real secret that stands in the text.</summary>
+    static List<string> Hidden(IEnumerable<(string Key, string Value)> set) => set.Where(s => SecretName.IsMatch(s.Key) && s.Value.Length >= 8 && !s.Value.Contains('$') && s.Value[0] is not ('/' or '<') && !Regex.IsMatch(s.Value, "^(postgres|password|passw0rd|changeme|example|dummy|fake|test|placeholder|not-?a)", Ro, Limit)).Select(s => s.Key).Distinct().ToList();
+    /// <summary>Images without a version, or with one that moves.</summary>
+    static List<string> Moving(IEnumerable<string> images) => images.Where(i => i != "" && !i.Contains('$') && !i.Contains('@') && i.Split('/')[^1] is var t && (!t.Contains(':') || t.EndsWith(":latest"))).Distinct().ToList();
+    /// <summary>Writes lines in front of a key or a list item, with the same indent. Null when something else stands before it on the line.</summary>
+    static Edit? Insert(string path, string text, object? place, string block)
+    {
+        int at = place switch { YamlNode n => (int)n.Start.Index, int i => i, _ => -1 }; if (at < 0) return null;
+        int line = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1; string indent = text[line..at]; if (indent.Any(c => c != ' ')) return null;
+        string nl = text.Contains("\r\n") ? "\r\n" : "\n"; return new(path, text[..at].Count(c => c == '\n') + 1, at, at, "", block.Replace("\n", nl + indent) + nl + indent);
+    }
+
     static void Flow(string path, string text, Found put)
     {
         var y = new YamlStream(); try { y.Load(new StringReader(text)); } catch (Exception e) when (e is YamlException or ArgumentException) { return; }
@@ -49,14 +61,14 @@ public static partial class Fixes
 
         void Secrets(IEnumerable<(string Key, string Value)> set)
         {
-            var told = set.Where(s => SecretName.IsMatch(s.Key) && s.Value.Length >= 8 && !s.Value.Contains('$') && s.Value[0] is not ('/' or '<') && !Regex.IsMatch(s.Value, "^(postgres|password|passw0rd|changeme|example|dummy|fake|test|placeholder|not-?a)", Ro, Limit)).Select(s => s.Key).Distinct().ToList();
+            var told = Hidden(set);
             if (told.Count == 0 && !RealKey.IsMatch(text)) return;
             put("secret-in-code", "Take the secret out of the code", (told.Count > 0 ? $"{string.Join(", ", told)} stands in the pipeline as readable text" : "The pipeline contains a text with the shape of a real key") + ", also in the history of the project.", Risk.Check, [], $"Keep it in the {(IsGitHub(path) ? "secrets of the repository" : IsGitLab(path) ? "masked CI/CD variables" : "secret variables or a key vault")}, and replace the old value");
         }
         static string Value(YamlNode v) => v is YamlScalarNode s ? s.Value ?? "" : Str(v, "value");
         void Moving(IEnumerable<string> images)
         {
-            var list = images.Where(i => i != "" && !i.Contains('$') && !i.Contains('@') && i.Split('/')[^1] is var t && (!t.Contains(':') || t.EndsWith(":latest"))).Distinct().ToList();
+            var list = Fixes.Moving(images);
             if (list.Count > 0) put("pipeline-image", "Name the version of the build image", $"{string.Join(", ", list.Take(4))} can be a different image tomorrow, so a build that worked can fail without a change in your code.", Risk.Check, [], "Write a version after the name, such as node:24");
         }
 
@@ -146,13 +158,7 @@ public static partial class Fixes
             }
         }
 
-        // Writes lines in front of a key or a list item, with the same indent. Null when something else stands before it on the line.
-        Edit? Add(object? place, string block)
-        {
-            int at = place switch { YamlNode n => (int)n.Start.Index, int i => i, _ => -1 }; if (at < 0) return null;
-            int line = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1; string indent = text[line..at]; if (indent.Any(c => c != ' ')) return null;
-            string nl = text.Contains("\r\n") ? "\r\n" : "\n"; return new(path, text[..at].Count(c => c == '\n') + 1, at, at, "", block.Replace("\n", nl + indent) + nl + indent);
-        }
+        Edit? Add(object? place, string block) => Insert(path, text, place, block);
         // The place of the dash of a list item that starts on the same line.
         int? Dash(YamlNode item) { int at = (int)item.Start.Index - 1; while (at >= 0 && text[at] == ' ') at--; return at >= 0 && text[at] == '-' ? at : null; }
         Edit? Variable(string name, string value, YamlNode? place) => Node(root, "variables") switch

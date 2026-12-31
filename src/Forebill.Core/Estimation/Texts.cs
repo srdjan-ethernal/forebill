@@ -19,7 +19,7 @@ public static partial class Fixes
             if (path.StartsWith("..") || path.StartsWith(".terraform/") || path.StartsWith(".forebill/")) continue;
             void Put(string check, string title, string why, Risk risk, List<Edit> edits, string? manual) { if (allowed(check)) list.Add(new($"{path}/{check}", path, title, why, risk, default, edits, manual, []) { Area = Improvements[check].Area }); }
             Edit At(int start, int end, string to) => new(path, text[..start].Count(c => c == '\n') + 1, start, end, text[start..end], to);
-            try { if (IsPage(path)) Page(text, Put, At); else if (IsPipeline(path)) { if (IsGitHub(path)) Pipeline(text, Put, At); Flow(path, text, Put); } else if (IsDockerfile(path)) Image(text, Put); }
+            try { if (IsPage(path)) Page(text, Put, At); else if (IsPipeline(path)) { if (IsGitHub(path)) Pipeline(text, Put, At); Flow(path, text, Put); } else if (IsCompose(path)) Compose(path, text, Put); else if (IsDockerfile(path)) Image(text, Put); }
             catch (RegexMatchTimeoutException) { }
         }
         return list;

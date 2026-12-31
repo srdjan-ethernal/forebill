@@ -23,8 +23,13 @@
     {
         <form class="ask" @onsubmit="AskModel">
             <label for="question">Ask the model on this computer</label>
-            <div><input id="question" @bind="_question" @bind:event="oninput" placeholder="What makes the site slow?" autocomplete="off" /><button class="btn" disabled="@(_busy || string.IsNullOrWhiteSpace(_question))">@(_busy ? "Thinking" : "Ask")</button></div>
+            <div><input id="question" @bind="_question" @bind:event="oninput" placeholder="What makes the site slow?" autocomplete="off" /><button class="btn" disabled="@(_busy || string.IsNullOrWhiteSpace(_question))">@(_busy ? "Thinking" : "Ask")</button><button type="button" class="btn quiet" disabled="@(_busy || open.Count == 0)" @onclick="First">What should I do first?</button></div>
             @if (_said is not null) { <p role="status">@_said</p> }
+            @if (_brief is not null && _briefOf == W.Version)
+            {
+                <ol role="status">@foreach (var i in _brief) { <li><b>@i.Fix.Title</b> <code>@i.Fix.Address</code><br />@i.Why</li> }</ol>
+                <p class="fine">@(_brief.Any(i => i.ByModel) ? "A language model on this computer chose the order and wrote the reasons. The checks found the problems." : "No language model answered, so this is the order of the checks.")</p>
+            }
         </form>
     }
 
@@ -66,7 +71,7 @@
     </div>
 </section>
 @code {
-    Area? _area; string? _error, _said; string _question = ""; bool _busy;
+    Area? _area; string? _error, _said; string _question = ""; bool _busy; List<Brief.Item>? _brief; int _briefOf;
     // The model runs on the computer of the person who asks, so the public site does not offer it.
     bool Local => new Uri(Nav.BaseUri).IsLoopback;
 
@@ -87,6 +92,13 @@
     }
     async Task SaveLog() => await JS.InvokeVoidAsync("forebill.save", "forebill-log.csv", "time,area,resource,change,place,dollars a month\n" + string.Concat(W.Log.AsEnumerable().Reverse().Select(l => string.Join(",", new[] { l.Time.ToString("yyyy-MM-dd HH:mm:ss"), l.Area, l.Address, l.Title, l.Where, l.Cost.ToString("0.00") }.Select(x => "\"" + x.Replace("\"", "\"\"") + "\"")) + "\n")));
     async Task SaveFiles() { foreach (var name in W.Changed) await JS.InvokeVoidAsync("forebill.save", name.Split('/')[^1], W.Files[name]); }
+
+    async Task First()
+    {
+        _busy = true; _said = null; StateHasChanged();
+        try { _briefOf = W.Version; _brief = await Brief.Make(W.All); }
+        finally { _busy = false; }
+    }
 
     async Task AskModel()
     {

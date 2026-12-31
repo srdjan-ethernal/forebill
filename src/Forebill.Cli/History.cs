@@ -44,6 +44,13 @@ static class History
         return files;
     }
 
+    /// <summary>An older version, with the same files that are read from disk today.</summary>
+    public static Files.Loaded Load(string folder, string commit, string region)
+    {
+        var files = At(folder, commit).Where(f => f.Key.StartsWith(".github/workflows/") && f.Key.Count(c => c == '/') == 2 || f.Key.StartsWith(".azure-pipelines/") || !f.Key.Split('/')[..^1].Any(d => d is "node_modules" or "bin" or "obj" || d.StartsWith('.') && d != "..")).ToDictionary(f => f.Key, f => f.Value);
+        return new(Source.Load(files, region), files);
+    }
+
     public static List<Entry> Read(string folder, int count, string region, Config config)
     {
         var log = Git(folder, "log", $"-{count}", "--format=%H%x1f%ad%x1f%s", "--date=short", "--", ".").Split('\n', StringSplitOptions.RemoveEmptyEntries).Reverse().Select(l => l.Split('\x1f')).ToList();

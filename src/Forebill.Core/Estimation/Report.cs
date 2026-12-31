@@ -64,7 +64,7 @@ public static partial class Report
     /// <summary>What a change does to the bill, in words.</summary>
     public static string Effect(Fix f)
     {
-        decimal v = -f.Saving.Expected; if (f.Edits.Count == 0 && f.Area != Area.Cost && !new[] { "page-", "job-", "image-" }.Any(f.Check.StartsWith) && Math.Abs(v) < 0.005m) return "price depends on how you do it";
+        decimal v = -f.Saving.Expected; if (f.Edits.Count == 0 && f.Area != Area.Cost && !Fixes.IsText(f.Address) && Math.Abs(v) < 0.005m) return "price depends on how you do it";
         string later = f.Metered ? (Math.Abs(v) < 0.005m ? "costs only what is used" : ", more with use") : "";
         return Math.Abs(v) < 0.005m ? f.Metered ? later : "no extra cost" : (v > 0 ? $"costs {Usd(v)} a month" : $"saves {Usd(-v)} a month") + later;
     }
@@ -87,16 +87,33 @@ public static partial class Report
         return s.ToString();
     }
 
+    /// <summary>What a change adds and solves.</summary>
+    public static string Change(Drift d)
+    {
+        var s = new StringBuilder();
+        if (d.Added.Count > 0) s.Append("This change adds\n\n").Append(Review(d.Added));
+        if (d.Solved.Count > 0) s.Append($"{(s.Length > 0 ? "\n" : "")}This change solves\n").Append(string.Concat(d.Solved.Select(f => $"  {f.Address}: {f.Title}  [{f.Area.ToString().ToLowerInvariant()}]\n")));
+        if (s.Length == 0) s.Append("This change adds no problem and solves none.\n");
+        return s.Append(d.Stayed == 0 ? "" : $"\n{(d.Stayed == 1 ? "1 older one is" : $"{d.Stayed} older ones are")} still open. See {(d.Stayed == 1 ? "it" : "them")} without --since.\n").ToString();
+    }
+
     static string Cell(string s) => s.Replace("|", "\\|").Replace("\n", " ").Replace("<", "&lt;");
 
     /// <summary>The text of a pull request comment.</summary>
-    public static string Markdown(Estimate e, IReadOnlyList<Fix> fixes, IReadOnlyList<Violation> violations, Comparison? diff)
+    public static string Markdown(Estimate e, IReadOnlyList<Fix> fixes, IReadOnlyList<Violation> violations, Comparison? diff, Drift? drift = null)
     {
         var s = new StringBuilder("<!-- forebill -->\n");
         if (diff is not null) s.Append($"### This change: {Signed(diff.Delta.Expected)} a month\n\nNew total: **{Usd(e.Total.Expected)}** a month, {Range(e.Total)} depending on usage.\n");
         else s.Append($"### Expected cost: {Usd(e.Total.Expected)} a month\n\n{Range(e.Total)} depending on usage.\n");
         foreach (var v in violations) s.Append($"\n- {(v.Blocks ? "**Blocked**" : "Warning")} ({Cell(v.Rule)}): {(v.Address is null ? "" : $"`{v.Address}` ")}{Cell(v.Message)}");
         if (violations.Count > 0) s.Append('\n');
+        if (drift is { Added.Count: > 0 })
+        {
+            s.Append($"\n**This change adds {(drift.Added.Count == 1 ? "1 problem" : $"{drift.Added.Count} problems")}**\n");
+            foreach (var f in Brief.Rank(drift.Added).Take(12)) s.Append($"\n- {f.Area}: `{Cell(f.Address)}`, {Cell(f.Title)}. {Cell(f.Why)}{(f.Edits.Count > 0 ? "" : $" {Cell(f.Manual ?? "")}.")}");
+            s.Append(drift.Added.Count > 12 ? $"\n\n{drift.Added.Count - 12} more are listed by `forebill review --since`.\n" : "\n");
+        }
+        if (drift is { Solved.Count: > 0 }) s.Append($"\n**It solves {drift.Solved.Count}:** {string.Join(", ", drift.Solved.Take(8).Select(f => $"{Cell(f.Title)} (`{Cell(f.Address)}`)"))}{(drift.Solved.Count > 8 ? " and more" : "")}\n");
         if (diff is { Changes.Count: > 0 })
         {
             s.Append("\n| Resource | | Before | After | Change |\n|---|---|--:|--:|--:|\n");
