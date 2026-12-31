@@ -59,6 +59,12 @@ public static partial class Fixes
             bool ready = top is not null && plain.Count == services.Count && edits.Count == services.Count;
             put("container-logs", "Keep logs from filling the disk", "Docker keeps every line that a container prints, without an end. When the disk is full, everything on the machine stops. This keeps the last 30 MB of each service. Skip it if the machine already limits logs or sends them elsewhere.", Risk.Check, ready ? [top!, .. edits] : [], ready ? null : "Add logging with max-size and max-file to each service");
         }
+        var ask = plain.Select(s => (s.Key, s.Body, Ready.FirstOrDefault(r => r.Image.IsMatch(Str(s.Body, "image"))).Test)).Where(s => s.Test is not null && Node(s.Body, "healthcheck") is null).ToList();
+        if (ask.Count > 0)
+        {
+            var edits = ask.Select(s => Insert(path, text, s.Body.Children.Keys.First(), $"healthcheck:\n  test: {s.Test}\n  interval: 10s\n  timeout: 5s\n  retries: 5\n  start_period: 30s")).OfType<Edit>().ToList(); bool ready = edits.Count == ask.Count;
+            put("health-check", "Say when the database is ready", $"Docker counts {List(ask.Select(s => s.Key))} as ready as soon as it starts, and does not notice when it stops answering. Services that need it can then wait with depends_on and condition: service_healthy.", Risk.Check, ready ? edits : [], ready ? null : "Add a healthcheck to it");
+        }
         var bare = services.Where(s => Regex.IsMatch(Str(s.Body, "image").Split('/')[^1], @"^(postgres|postgis|timescaledb|mysql|mariadb|mongo)(:|$)", Ro, Limit) && Node(s.Body, "volumes") is null && Node(s.Body, "tmpfs") is null && Node(s.Body, "extends") is null && Node(s.Body, "<<") is null).Select(s => s.Key).ToList();
         if (bare.Count > 0) put("database-files", "Keep the data of the database", $"{List(bare)} {(bare.Count == 1 ? "has" : "have")} no named volume. After docker compose down the next start begins with an empty database.", Risk.Decide, [], "Add a named volume for the data folder. Copy the data out first if the database is in use");
         if (services.All(s => Node(s.Body, "mem_limit") is null && Node(s.Body, "deploy.resources.limits.memory") is null && Node(s.Body, "extends") is null && Node(s.Body, "<<") is null)) put("memory-limit", "Limit the memory of each container", "One service with a leak can take all memory of the machine, and then others are stopped too.", Risk.Decide, [], "Add mem_limit to each service. Look at docker stats first to see what they use");

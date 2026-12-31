@@ -31,9 +31,13 @@ public static partial class Fixes
         ["upstream-connections"] = (Area.Network, 2, "Web servers that open a new connection for every request"), ["site-logs"] = (Area.Logs, 2, "Sites that throw their logs away"),
         ["data-loss"] = (Area.Reliability, 1, "Database changes that delete data"), ["whole-table"] = (Area.Reliability, 1, "Database changes without WHERE"), ["table-lock"] = (Area.Reliability, 1, "Database changes that stop the site while they run"),
         ["required-column"] = (Area.Delivery, 1, "Database changes that fail when the table has rows"), ["rename-in-use"] = (Area.Delivery, 2, "Renamed columns that the running program still uses"),
+        ["image-stop"] = (Area.Reliability, 3, "Containers that are killed in the middle of their work"), ["image-context"] = (Area.Security, 2, "Images that can contain private files"),
         ["old-runs"] = (Area.Delivery, 2, "Pipelines that go on after a newer commit"), ["pipeline-image"] = (Area.Delivery, 2, "Pipelines with a build image without a version"),
         ["job-timeout"] = (Area.Delivery, 2, "Pipeline jobs that can hang for six hours"), ["job-cache"] = (Area.Delivery, 2, "Pipelines that download every package again"), ["image-tag"] = (Area.Delivery, 1, "Images built on a moving version"), ["image-layers"] = (Area.Delivery, 2, "Images that install every package again"), ["image-user"] = (Area.Delivery, 2, "Containers that run as root"),
     };
+
+    /// <summary>One of the problems that the checks put first.</summary>
+    public static bool Serious(Fix f) => Improvements.TryGetValue(f.Check, out var c) && c.Weight == 1;
 
     static readonly HashSet<string> Metered = ["database-logs", "network-logs", "access-logs", "cluster-logs", "file-versions", "restore-point", "near-visitors", "scaling-policy", "service-scaling", "pod-scaling"];
 

@@ -19,6 +19,14 @@ static class Journal
         }.ToJsonString()));
     }
 
+    /// <summary>The checks whose changes were written, one for each change.</summary>
+    public static List<string> Checks(string folder)
+    {
+        var list = new List<string>(); if (!File.Exists(Place(folder))) return list;
+        foreach (var line in File.ReadLines(Place(folder))) try { if (JsonNode.Parse(line)?["check"]?.GetValue<string>() is { } c) list.Add(c); } catch (Exception e) when (e is JsonException or InvalidOperationException) { }
+        return list;
+    }
+
     public static string Read(string folder)
     {
         if (!File.Exists(Place(folder))) return "Forebill has not changed anything in this folder yet.\n";

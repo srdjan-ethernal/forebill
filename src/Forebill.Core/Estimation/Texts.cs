@@ -2,14 +2,14 @@ using System.Text.RegularExpressions;
 
 namespace Forebill.Estimation;
 
-/// <summary>Checks of web pages, pipelines and Dockerfiles. They read the text and never run it.</summary>
+/// <summary>Checks of web pages and pipelines. They read the text and never run it.</summary>
 public static partial class Fixes
 {
     static readonly RegexOptions Ro = RegexOptions.CultureInvariant | RegexOptions.IgnoreCase;
     static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);
 
     public static bool IsPage(string path) => path.EndsWith(".html", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".htm", StringComparison.OrdinalIgnoreCase);
-    public static bool IsDockerfile(string path) => path.Split('/')[^1] is var n && (n == "Dockerfile" || n == "Containerfile" || n.StartsWith("Dockerfile.") || n.EndsWith(".Dockerfile"));
+    public static bool IsDockerfile(string path) => path.Split('/')[^1] is var n && (n == "Dockerfile" || n == "Containerfile" || n.StartsWith("Dockerfile.") || n.EndsWith(".Dockerfile")) && !path.EndsWith(".dockerignore");
 
     static bool Skipped(string path) => path.StartsWith("..") || path.StartsWith(".terraform/") || path.StartsWith(".forebill/");
 
@@ -22,7 +22,7 @@ public static partial class Fixes
             if (Skipped(path)) continue;
             void Put(string check, string title, string why, Risk risk, List<Edit> edits, string? manual) => Tell(path, check, title, why, risk, edits, manual);
             Edit At(int start, int end, string to) => new(path, text[..start].Count(c => c == '\n') + 1, start, end, text[start..end], to);
-            try { if (IsPage(path)) Page(text, Put, At); else if (IsPipeline(path)) { if (IsGitHub(path)) Pipeline(text, Put, At); Flow(path, text, Put); } else if (IsCompose(path)) Compose(path, text, Put); else if (IsDockerfile(path)) Image(text, Put); }
+            try { if (IsPage(path)) Page(text, Put, At); else if (IsPipeline(path)) { if (IsGitHub(path)) Pipeline(text, Put, At); Flow(path, text, Put); } else if (IsCompose(path)) Compose(path, text, Put); else if (IsDockerfile(path)) Image(path, text, files, Put, At); }
             catch (RegexMatchTimeoutException) { }
         }
         try { Nginx(files, Tell); } catch (RegexMatchTimeoutException) { }
@@ -76,27 +76,5 @@ public static partial class Fixes
             if (step.Any(l => Regex.IsMatch(l, @"\bcache:")) || text.Contains("actions/cache@")) continue;
             string kind = m.Groups[1].Value; put("job-cache", "Keep downloaded packages between runs", "Every run downloads the same packages again.", Risk.Check, [], $"Add cache: {(kind == "node" ? "npm" : kind == "python" ? "pip" : "maven")} under with: of actions/setup-{kind}"); break;
         }
-    }
-
-    static void Image(string text, Found put)
-    {
-        // Lines that end with \ belong together.
-        var steps = Regex.Replace(text, @"\\\r?\n", " ").Split('\n').Select(l => l.Trim()).Where(l => l != "" && l[0] != '#').ToList();
-        var stages = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var moving = new List<string>(); string last = ""; bool user = false, all = false, slow = false;
-        foreach (var s in steps)
-        {
-            if (Regex.Match(s, @"^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?", Ro) is { Success: true } f)
-            {
-                last = f.Groups[1].Value; user = all = false; string tail = last.Split('/')[^1];
-                if (!stages.Contains(last) && last != "scratch" && !last.Contains('$') && !last.Contains('@') && (!tail.Contains(':') || tail.EndsWith(":latest"))) moving.Add(last);
-                if (f.Groups[2].Success) stages.Add(f.Groups[2].Value);
-            }
-            else if (Regex.IsMatch(s, @"^USER\s", Ro)) user = true;
-            else if (Regex.IsMatch(s, @"^(COPY|ADD)\s+(?!--from)(--\S+\s+)*\.\s", Ro)) all = true;
-            else if (all && Regex.IsMatch(s, @"^RUN\b.*\b(npm (ci|install|i)\b|yarn( install)?\s*$|pnpm (i|install)\b|pip3? install\b.*-r|dotnet restore|bundle install|composer install|go mod download)", Ro)) slow = true;
-        }
-        if (moving.Count > 0) put("image-tag", "Name the version of the base image", $"{string.Join(", ", moving.Distinct())} can be a different image tomorrow, so the same code can build into something else.", Risk.Check, [], "Write a version after the name, such as node:24-alpine");
-        if (slow) put("image-layers", "Install packages before copying the code", "Every change in the code makes Docker install all packages again.", Risk.Check, [], "Copy only the package files first, install, then copy the rest");
-        if (last != "" && !user && !Regex.IsMatch(last, "nonroot|distroless|chainguard|scratch|chiseled", Ro) && !stages.Contains(last)) put("image-user", "Do not run as root", "A break-in to the application would own the whole container.", Risk.Check, [], "Add a USER line before the start command");
     }
 }

@@ -21,6 +21,9 @@ const string Help = """
                                       only what a change adds or solves. --strict
                                       ends with code 2 when it adds a problem
       brief <path>                    the three things to do first, in plain words
+      tell <folder> --since <commit>  what a change does, in plain words, ready for a
+                                      pull request
+      progress <folder>               open problems in each of the last commits
       explain <path> <check>          one problem in plain words, from a language model
       accept <folder> <address>/<check> --reason "..." [--until <date>]
                                       keep a problem on purpose. The reason is
@@ -84,7 +87,8 @@ const string Help = """
       --untrusted         ignore forebill.hcl in the folder, for code from strangers
 
     Prices ship with the program. Only "prices update", "modules fetch", "comment"
-    and "notify" use the network. "ask", "brief" and "explain" use servers on this computer:
+    and "notify" use the network. "ask", "brief", "explain" and "tell" use servers on
+    this computer:
     FOREBILL_MODEL for money (default http://127.0.0.1:8080) and
     FOREBILL_GENERAL_MODEL for the other areas (default http://127.0.0.1:8081).
     """;
@@ -165,7 +169,21 @@ static async Task<int> Execute(string[] args)
         case "brief":
         {
             if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
-            var found = Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files)).ToList(); return Output(Brief.Text(await Brief.Make(found), found.Count), o);
+            var found = Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files)).ToList(); var habits = Habits.Of(Journal.Checks(s.Path), s.Config); return Output(Brief.Text(await Brief.Make(found, null, habits), found.Count, habits) + habits.Tips(), o);
+        }
+        case "tell":
+        {
+            if (s.Files is null || o.Since is not { } since) throw new UserError("tell needs a folder in git and --since <commit>");
+            var from = History.Load(s.Path, since, s.Region); if (from.Project.Diagnostics.Concat(s.Project.Diagnostics).FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
+            var was = Estimator.Run(from.Project, s.Config); s.Config.WholeHistory = true; var drift = Drift.Of(Fixes.Improve(was, s.Config, from.Files), Fixes.Improve(s.Estimate, s.Config, s.Files));
+            return Output((await Tell.Compare(Comparison.Of(was, s.Estimate), drift, from.Files!, s.Files).InWords()).Text(), o);
+        }
+        case "progress":
+        {
+            var list = History.Problems(s.Path, o.Count ?? 15, s.Region, s.Config); if (list.Count == 0) throw new UserError("no version in git could be read"); static int Serious(IEnumerable<Fix> l) => l.Count(Fixes.Serious);
+            string text = Table(["commit", "date", "open", "serious", "added", "solved", "subject"], list.AsEnumerable().Reverse().Select(h => new[] { h.Commit, h.Date, $"{h.Open.Count}", $"{Serious(h.Open)}", h.Change is null ? "" : $"{h.Change.Added.Count}", h.Change is null ? "" : $"{h.Change.Solved.Count}", h.Subject.Length > 60 ? h.Subject[..57] + "..." : h.Subject }));
+            int a = list[0].Open.Count, b = list[^1].Open.Count; text += list.Count == 1 ? "\nThere is only one version so far.\n" : $"\n{(b < a ? $"{a - b} fewer" : b > a ? $"{b - a} more" : "The same number of")} open {(Math.Abs(a - b) == 1 ? "problem" : "problems")} than {list.Count - 1} {(list.Count == 2 ? "commit" : "commits")} ago.\n".Replace("The same number of open problems than", "The same number of open problems as");
+            return Output(text + "All versions are read with the checks of today, so every difference comes from the code. Database migrations are not counted.\n", o);
         }
         case "explain":
         {
@@ -327,7 +345,7 @@ static int Review(Session s, Options o)
         var was = Estimator.Run(old.Project, s.Config); var drift = Drift.Of([.. Fixes.Improve(was, s.Config, old.Files).Concat(Fixes.Find(was, s.Config, old.Files)).Where(f => area is null || f.Area == area)], all);
         Output(o.Format switch { "json" => Report.Json(s.Estimate, drift.Added, [], null), "text" => Report.Change(drift), _ => throw new UserError("review --since writes text or json") }, o); return o.Strict && drift.Added.Count > 0 ? 2 : 0;
     }
-    if (!o.Apply) return Output(o.Format == "json" ? Report.Json(s.Estimate, all, [], null) : Report.Review(all), o);
+    if (!o.Apply) return Output(o.Format == "json" ? Report.Json(s.Estimate, all, [], null) : Report.Review(all) + Habits.Of(Journal.Checks(s.Path), s.Config).Tips(), o);
     if (s.Files is null) throw new UserError("review --apply needs a folder with code");
     var picked = Fixes.Pick(all.Where(f => f.Edits.Count > 0), o.Risk == "check" ? Risk.Check : Risk.Safe);
     if (picked.Count == 0) { Console.WriteLine($"Nothing can be written with --risk {o.Risk}."); return 0; }

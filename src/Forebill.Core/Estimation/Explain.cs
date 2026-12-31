@@ -44,7 +44,7 @@ public sealed record Explain(string What, string Harm, string After, bool ByMode
         catch (Exception e) when (e is HttpRequestException or JsonException or InvalidOperationException or TaskCanceledException) { return Plain(f); }
     }
 
-    static bool Honest(string say, string given) => say.Length is >= 15 and <= 360 && !Regex.IsMatch(say, @"[$€£%<>`]|https?:") && Regex.Matches(say, @"\d+(\.\d+)?|\w+_\w+").All(m => given.Contains(m.Value));
+    internal static bool Honest(string say, string given, int most = 360, bool money = false) => say.Length >= 15 && say.Length <= most && !Regex.IsMatch(say, money ? @"[%<>`]|https?:" : @"[$€£%<>`]|https?:") && Regex.Matches(say, @"\d+([.,]\d+)*|\w+_\w+").All(m => given.Contains(m.Value));
 
     public static string Text(Fix f, Explain e) => $"{f.Title}\n{f.Address}, {f.Area.ToString().ToLowerInvariant()}, {(f.Risk switch { Risk.Safe => "safe to change", Risk.Check => "check before you change it", _ => "your decision" })}, {Report.Effect(f)}\n\n"
         + (e.ByModel ? $"What it is\n  {e.What}\n\nWhat can happen\n  {e.Harm}\n\nAfter the change\n  {e.After}\n\nHow\n  {How(f)}\n\nA language model on this computer wrote this explanation. The check found the problem: {f.Why}\n" : $"{e.What}\n\nHow\n  {e.After}\n\nNo language model gave a usable answer, so this is the text of the check.\n");

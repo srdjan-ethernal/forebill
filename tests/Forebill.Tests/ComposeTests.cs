@@ -14,18 +14,18 @@ public class ComposeTests
     [Theory, InlineData("\n"), InlineData("\r\n")]
     public void Finds_problems_and_writes_what_is_clear(string nl)
     {
-        string text = Bad.ReplaceLineEndings(nl); var all = Find(text); Assert.Equal(["container-logs", "database-files", "image-tag", "memory-limit", "open-port", "pod-privileged", "restart-policy", "secret-in-code"], all.Select(f => f.Check).Order(StringComparer.Ordinal));
+        string text = Bad.ReplaceLineEndings(nl); var all = Find(text); Assert.Equal(["container-logs", "database-files", "health-check", "image-tag", "memory-limit", "open-port", "pod-privileged", "restart-policy", "secret-in-code"], all.Select(f => f.Check).Order(StringComparer.Ordinal));
         var told = all.Single(f => f.Check == "secret-in-code"); Assert.Contains("API_TOKEN", told.Why); Assert.DoesNotContain("DB_PASSWORD", told.Why); Assert.DoesNotContain("abc-very", told.Why + told.Manual);
-        var write = all.Where(f => f.Edits.Count > 0).ToList(); Assert.Equal(["container-logs", "open-port", "restart-policy"], write.Select(f => f.Check).Order(StringComparer.Ordinal));
+        var write = all.Where(f => f.Edits.Count > 0).ToList(); Assert.Equal(["container-logs", "health-check", "open-port", "restart-policy"], write.Select(f => f.Check).Order(StringComparer.Ordinal));
         string next = Fixes.Rewrite(new Dictionary<string, string> { ["docker-compose.yml"] = text }, write)["docker-compose.yml"]; Assert.DoesNotContain(Find(next), f => f.Edits.Count > 0); var t = Tree.Yaml(next)[0];
-        Assert.Contains("\"127.0.0.1:5432:5432\"", next); Assert.Contains("- 127.0.0.1:6379:6379", next); Assert.Contains("\"8080:80\"", next); Assert.Contains("# Shop", next); Assert.Equal("unless-stopped", Tree.At(t, "services.web.restart")); Assert.Equal("10m", Tree.At(t, "services.db.logging.options.max-size"));
+        Assert.Contains("\"127.0.0.1:5432:5432\"", next); Assert.Contains("- 127.0.0.1:6379:6379", next); Assert.Contains("\"8080:80\"", next); Assert.Contains("# Shop", next); Assert.Equal("unless-stopped", Tree.At(t, "services.web.restart")); Assert.Contains("pg_isready -U $${POSTGRES_USER:-postgres}", next); Assert.Equal("10s", Tree.At(t, "services.db.healthcheck.interval")); Assert.Equal("10m", Tree.At(t, "services.db.logging.options.max-size"));
         Assert.Equal(nl == "\n" ? 0 : next.Count(c => c == '\n'), next.Count(c => c == '\r'));
     }
 
     [Fact]
     public void Leaves_good_and_unclear_files_alone()
     {
-        const string good = "services:\n  db:\n    image: postgres:18\n    restart: always\n    mem_limit: 1g\n    logging: { driver: local }\n    volumes: [data:/var/lib/postgresql]\n    ports: [\"127.0.0.1:5432:5432\"]\nvolumes:\n  data:\n"; Assert.Empty(Of(good));
+        const string good = "services:\n  db:\n    image: postgres:18\n    healthcheck: { test: [CMD, pg_isready] }\n    restart: always\n    mem_limit: 1g\n    logging: { driver: local }\n    volumes: [data:/var/lib/postgresql]\n    ports: [\"127.0.0.1:5432:5432\"]\nvolumes:\n  data:\n"; Assert.Empty(Of(good));
         // A second file only adds to the first, so what is missing there is not a problem.
         Assert.Equal(["open-port"], Of("services:\n  db:\n    ports: [\"5432:5432\"]\n", "compose.prod.yml")); Assert.Empty(Of("services: [\n")); Assert.Empty(Of(Bad, "other.yml"));
         Assert.DoesNotContain("restart-policy", Of("services:\n  migrate:\n    image: shop:1\n  once:\n    image: shop:1\n  web:\n    image: shop:1\n    restart: always\n    depends_on:\n      once: { condition: service_completed_successfully }\n"));
