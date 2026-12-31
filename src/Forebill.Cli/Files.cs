@@ -30,7 +30,8 @@ static class Files
     {
         if (!Directory.Exists(path)) throw new UserError($"{path} does not exist");
         var files = new Dictionary<string, string>(); long size = 0;
-        Walk(path, "", true);
+        int pages = 0; Walk(path, "", true);
+        if (Directory.Exists(Path.Combine(path, ".github", "workflows"))) Walk(Path.Combine(path, ".github", "workflows"), ".github/workflows/", false);
         foreach (var dir in new[] { ".terraform/modules", ".forebill/modules" })
             if (Directory.Exists(Path.Combine(path, dir))) Walk(Path.Combine(path, dir), dir + "/", true);
         // Terragrunt looks for shared settings in the folders above.
@@ -58,6 +59,8 @@ static class Files
         {
             var info = new FileInfo(full);
             if (info.LinkTarget is not null || info.Length > 30_000_000) return;
+            // Folders with generated documentation can hold thousands of pages. They must not stop the reading of the code.
+            if (Estimation.Fixes.IsPage(name) && (info.Length > 1_000_000 || info.Name.StartsWith("forebill-") || pages++ >= 200)) return;
             if (files.Count >= MaxFiles || (size += info.Length) > MaxBytes) throw new UserError("the folder has too many files. Give a smaller folder");
             files[name] = File.ReadAllText(full);
         }

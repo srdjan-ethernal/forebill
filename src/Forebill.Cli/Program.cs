@@ -8,10 +8,16 @@ using Forebill.Pricing;
 
 // Exit codes: 0 fine, 1 the input could not be read, 2 a rule in forebill.hcl blocks the change.
 const string Help = """
-    forebill: what infrastructure code costs, before you apply it
+    forebill: AI-first improvement of infrastructure code, before you apply it
 
     Reads Terraform, OpenTofu, Terragrunt, CloudFormation, CDK and SAM output, ARM
     templates, Pulumi previews, Kubernetes manifests, plan files and state files.
+
+    Improve
+      review <path> [--area <name>]   what to improve: cost, speed, network, interface,
+                                      reliability, logs, security and delivery
+      review <folder> --apply         write the improvements into the code
+      log <folder>                    every change that Forebill wrote, and when
 
     Cost
       estimate <path> [<path>...]     what it costs each month
@@ -37,13 +43,13 @@ const string Help = """
       calendar <path>                 price rises that are already known
 
     Ask
-      ask <path> "<question>"         a language model on this computer chooses the command
+      ask <path> "<question>"         language models on this computer choose the command
 
     Set up
       init <folder>                   write a forebill.hcl to start from
       learn <path> --bill <file.csv>  usage and discounts from a real AWS or FOCUS bill
       modules fetch <folder>          download the modules that the code names
-      checks                          the built-in savings checks
+      checks                          all built-in checks
       supported [<text>]              resource types that have prices
       doctor                          check prices and tools on this machine
       prices update <region>          fetch fresh list prices
@@ -65,17 +71,18 @@ const string Help = """
       --var-file <file>   variable values, can be repeated
       --region <region>   used when the code does not name one
       --currency <code>   such as EUR
-      --risk safe|check   how far "fix --apply" may go (default safe)
+      --risk safe|check   how far --apply may go (default safe)
       --untrusted         ignore forebill.hcl in the folder, for code from strangers
 
     Prices ship with the program. Only "prices update", "modules fetch", "comment"
-    and "notify" use the network. "ask" uses the server in FOREBILL_MODEL,
-    by default http://127.0.0.1:8080 on this computer.
+    and "notify" use the network. "ask" uses two servers on this computer:
+    FOREBILL_MODEL for money (default http://127.0.0.1:8080) and
+    FOREBILL_GENERAL_MODEL for the other areas (default http://127.0.0.1:8081).
     """;
 
 Console.OutputEncoding = new UTF8Encoding(false);
 try { return await Execute(args); }
-catch (Exception e) when (e is HclException or UserError or IOException or UnauthorizedAccessException or ArgumentException or FormatException) { return Fail(e.Message); }
+catch (Exception e) when (e is HclException or UserError or NoModelException or IOException or UnauthorizedAccessException or ArgumentException or FormatException) { return Fail(e.Message); }
 catch (HttpRequestException e) { return Fail($"the download failed: {e.Message}"); }
 catch (TaskCanceledException) { return Fail("the download took too long"); }
 
@@ -92,18 +99,19 @@ static async Task<int> Execute(string[] args)
         case "mcp": return await Mcp.Run();
         case "lsp": return Lsp.Run();
         case "doctor": return Doctor();
-        case "checks": foreach (var (id, text) in Fixes.Catalog) Console.WriteLine($"{id,-18} {text}"); Console.WriteLine("\nTurn one into a rule in forebill.hcl:  check \"gp3\" { level = \"block\" }"); return 0;
+        case "checks": foreach (var (id, text) in Fixes.Catalog) Console.WriteLine($"{id,-18} {"cost",-12} {text}"); foreach (var (id, c) in Fixes.Improvements) Console.WriteLine($"{id,-18} {c.Area.ToString().ToLowerInvariant(),-12} {c.Text}"); Console.WriteLine("\nTurn one into a rule in forebill.hcl:  check \"gp3\" { level = \"block\" }"); return 0;
         case "supported":
             foreach (var (cloud, types) in Estimator.Supported) { var hit = types.Where(t => paths.Count == 0 || t.Contains(paths[0])).ToList(); if (hit.Count == 0) continue; Console.WriteLine($"{cloud} ({hit.Count})"); foreach (var t in hit) Console.WriteLine("  " + t); }
             return 0;
         case "modules" when paths is ["fetch", var folder]: return await Modules.Fetch(folder, Session.Settings(folder, o).DefaultRegion ?? (o.Region == "" ? "us-east-1" : o.Region), o.VarFiles);
         case "init": return Init(paths, o);
+        case "log": return Output(Journal.Read(paths.Count == 0 ? "." : paths[0]), o);
         case "dashboard": return Output(Dashboard.Build(paths.Count == 0 ? "." : paths[0], o), o with { Out = o.Out ?? "forebill-dashboard.html" });
     }
     if (command == "ask")
     {
         if (paths.Count < 2) throw new UserError("ask needs a folder and a question");
-        var project = Session.Open(paths[0], o); string context = Ask.Describe(project); if (o.Details) Console.WriteLine(context + "\n");
+        var project = Session.Open(paths[0], o); string context = Ask.Describe(project.Estimate, project.Region); if (o.Details) Console.WriteLine(context + "\n");
         var (chosen, say) = await Ask.Choose(paths[0], context, string.Join(' ', paths.Skip(1)));
         if (chosen is null) { Console.WriteLine(say); return 0; }
         if (chosen[0] != "prices") chosen = [.. chosen, .. o.Untrusted ? ["--untrusted"] : Array.Empty<string>(), .. o.Config is { } file ? ["--config", file] : Array.Empty<string>(), .. o.Region != "" ? ["--region", o.Region] : Array.Empty<string>(), .. o.Currency is { } money ? ["--currency", money] : Array.Empty<string>(), .. o.VarFiles.SelectMany(v => new[] { "--var-file", v })];
@@ -125,7 +133,7 @@ static async Task<int> Execute(string[] args)
                 if (before.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } broken) throw new UserError($"the old version could not be read: {broken.Message}");
                 diff = Comparison.Of(Estimator.Run(before, s.Config), s.Estimate);
             }
-            var fixes = Fixes.Find(s.Estimate, s.Config, s.Files); var rules = Policy.Check(s.Estimate, s.Config, diff, fixes);
+            var fixes = Fixes.Find(s.Estimate, s.Config, s.Files); var rules = Policy.Check(s.Estimate, s.Config, diff, fixes, s.Files);
             if (command == "comment") { await Post.Comment(o.Platform, o.Repo, o.Pr, o.Tag, Report.Markdown(s.Estimate, fixes, rules, diff)); Console.WriteLine("The comment is written."); }
             else if (command == "notify") { await Post.Notify(Report.As("slack", s.Estimate, fixes, rules, diff)); Console.WriteLine("The message is sent."); }
             else
@@ -142,6 +150,7 @@ static async Task<int> Execute(string[] args)
         case "top":
             return Output(o.Format == "targets" ? Report.As("targets", s.Estimate, [], [], null) : Table(["resource", "expected", "share"], s.Estimate.Resources.Where(r => r.Lines.Count > 0).OrderByDescending(r => r.Total.Expected).Take(o.Count ?? 10).Select(r => new[] { r.Resource.Address, Report.Usd(r.Total.Expected), s.Estimate.Total.Expected == 0 ? "" : $"{r.Total.Expected / s.Estimate.Total.Expected * 100:0}%" })), o);
         case "fix": return Fix(s, o);
+        case "review": return Review(s, o);
         case "fit":
         {
             var r = Analysis.Fit(s.Estimate, s.Config, (o.Budget ?? throw new UserError("fit needs --budget <amount>")) / Report.Rate, s.Files);
@@ -223,7 +232,7 @@ static int Several(List<string> paths, Options o)
     var rows = new List<string[]>(); decimal total = 0; int code = 0;
     foreach (var p in paths)
     {
-        var s = Session.Open(p, o); Report.Use(s.Config); var rules = Policy.Check(s.Estimate, s.Config, null, Fixes.Find(s.Estimate, s.Config, s.Files));
+        var s = Session.Open(p, o); Report.Use(s.Config); var rules = Policy.Check(s.Estimate, s.Config, null, Fixes.Find(s.Estimate, s.Config, s.Files), s.Files);
         int blocks = rules.Count(r => r.Blocks); total += s.Estimate.Total.Expected;
         bool broken = s.Project.Diagnostics.Any(d => d.Severity == Severity.Error); if (broken) code = 1; else if (blocks > 0 && code == 0) code = 2;
         rows.Add([p, Report.Usd(s.Estimate.Total.Low), Report.Usd(s.Estimate.Total.Expected), Report.Usd(s.Estimate.Total.High), broken ? "could not be read" : blocks > 0 ? $"{blocks} blocked" : ""]);
@@ -246,16 +255,36 @@ static int Fix(Session s, Options o)
     if (all.Count == 0) { Console.WriteLine("Nothing cheaper was found."); return 0; }
     var picked = Fixes.Pick(all.Where(f => f.Edits.Count > 0), o.Risk == "check" ? Risk.Check : Risk.Safe);
     if (!o.Apply) { Console.WriteLine($"\nNothing was changed. --apply writes {picked.Count} of {all.Count} ({o.Risk})."); return 0; }
-    var updated = Fixes.Rewrite(s.Files, picked);
-    var after = Estimator.Run(Source.Load(updated, s.Region, o.VarFiles), s.Config);
-    foreach (var (name, text) in updated.Where(u => s.Files[u.Key] != u.Value))
+    return Write(s, picked, o);
+}
+
+static int Write(Session s, List<Fix> picked, Options o)
+{
+    var updated = Fixes.Rewrite(s.Files!, picked); var project = Source.Load(updated, s.Region, o.VarFiles);
+    // Nothing is written that Forebill itself can no longer read.
+    if (project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } broken) throw new UserError($"nothing was written, because the new code could not be read: {broken.Message}");
+    var after = Estimator.Run(project, s.Config);
+    foreach (var (name, text) in updated.Where(u => s.Files![u.Key] != u.Value))
     {
         // Downloaded copies of other people's modules are not ours to change.
         if (name.StartsWith(".terraform/") || name.StartsWith(".forebill/")) continue;
         File.WriteAllText(Path.Combine(s.Path, name), text); Console.WriteLine($"\nwrote {name}");
     }
-    Console.WriteLine($"{picked.Count} changes. Expected cost: {Report.Usd(s.Estimate.Total.Expected)} -> {Report.Usd(after.Total.Expected)} a month.");
+    Journal.Write(s.Path, picked);
+    Console.WriteLine($"{picked.Count} changes. Expected cost: {Report.Usd(s.Estimate.Total.Expected)} -> {Report.Usd(after.Total.Expected)} a month. See them with: forebill log {s.Path}");
     return 0;
+}
+
+static int Review(Session s, Options o)
+{
+    if (!Fixes.TryArea(o.Area, out var area)) throw new UserError($"--area must be all, {string.Join(", ", Enum.GetNames<Area>().Select(n => n.ToLowerInvariant()))}");
+    if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } broken) throw new UserError(broken.Message);
+    var all = Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files)).Where(f => area is null || f.Area == area).ToList();
+    if (!o.Apply) return Output(o.Format == "json" ? Report.Json(s.Estimate, all, [], null) : Report.Review(all), o);
+    if (s.Files is null) throw new UserError("review --apply needs a folder with code");
+    var picked = Fixes.Pick(all.Where(f => f.Edits.Count > 0), o.Risk == "check" ? Risk.Check : Risk.Safe);
+    if (picked.Count == 0) { Console.WriteLine($"Nothing can be written with --risk {o.Risk}."); return 0; }
+    Console.Write(Report.Review(picked, false)); return Write(s, picked, o);
 }
 
 static int Init(List<string> paths, Options o)

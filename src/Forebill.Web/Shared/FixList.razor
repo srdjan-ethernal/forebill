@@ -2,14 +2,15 @@
     @foreach (var f in Items)
     {
         <li>
-            <div class="save"><b>@Report.Usd(f.Saving.Expected)</b><small>a month</small></div>
+            <div class="save @(f.Saving.Expected < 0 ? "more" : "")">@if (Math.Abs(f.Saving.Expected) >= 0.005m) { <b>@(f.Area == Area.Cost ? Report.Usd(f.Saving.Expected) : Report.Signed(-f.Saving.Expected))</b><small>a month</small> @if (f.Area != Area.Cost) { <span>@f.Area</span> } } else { <span>@f.Area</span> }</div>
             <div>
-                <h3>@f.Title <span class="risk @f.Risk.ToString().ToLowerInvariant()">@RiskName(f.Risk)</span></h3>
+                <h3>@f.Title <span class="risk @f.Risk.ToString().ToLowerInvariant()">@(f.Risk == Risk.Safe && f.Area != Area.Cost ? "safe" : RiskName(f.Risk))</span></h3>
                 <p><code>@f.Address</code></p>
                 <p>@f.Why</p>
+                @if (f.Area != Area.Cost) { <p class="effect">@(char.ToUpperInvariant(Report.Effect(f)[0]) + Report.Effect(f)[1..]).</p> }
                 @if (f.Edits.Count > 0)
                 {
-                    <div class="diff">@foreach (var e in f.Edits.OrderBy(e => e.Start)) { <div>@if (e.Old != "") { <del>@e.Old</del> } <ins>@e.New.Trim()</ins> <small>@e.File:@e.Line</small></div> }</div>
+                    <div class="diff">@foreach (var e in f.Edits.OrderBy(e => e.Start)) { <div>@if (e.Old != "") { <del>@e.Old</del> } @if (e.New.Trim().Contains((char)10)) { <details><summary>Add @e.New.Trim().Split((char)10).Length lines</summary><pre>@e.New.Trim()</pre></details> } else { <ins>@e.New.Trim()</ins> } <small class="place">@e.File:@e.Line</small></div> }</div>
                     <button type="button" class="btn" @onclick="() => OnApply.InvokeAsync(f)">Apply to the code</button>
                 }
                 else { <p class="manual">@f.Manual</p> }

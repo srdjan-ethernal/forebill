@@ -49,6 +49,8 @@ public static partial class Estimator
         },
         ["aws_dax_cluster"] = c => { string t = c.Need("node_type"); c.Add($"Nodes, {t}", "hours", Hours * c.Number("replication_factor", 1), "dax/" + t); },
         ["aws_globalaccelerator_accelerator"] = c => { c.Add("Accelerator", "hours", Hours, "accelerator/hours"); c.Note("The extra charge for each GB depends on both ends of the traffic and is not included."); },
+        // The price list has no key for this in our books: 3 dollars a month in every region, the first three of an account are free.
+        ["aws_cloudwatch_dashboard"] = c => c.Note("The first three dashboards of an account are free. Each one after that costs 3 US dollars a month."),
         ["aws_acmpca_certificate_authority"] = c =>
         {
             string kind = c.Text("usage_mode", "GENERAL_PURPOSE") == "SHORT_LIVED_CERTIFICATE" ? "short" : "general";

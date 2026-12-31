@@ -1,0 +1,107 @@
+@page "/overview"
+@inject Workbench W
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+<PageTitle>Overview - Forebill</PageTitle>
+@{ var open = W.All; var shown = open.Where(f => _area is null || f.Area == _area).ToList(); var safe = Ready(shown, Risk.Safe); var check = Ready(shown, Risk.Check); }
+<section class="desk">
+    <header class="desk-top">
+        <div>
+            <h1 tabindex="-1">@(open.Count == 0 ? "Nothing left to improve" : $"{open.Count} things to improve")</h1>
+            <p>@W.Files.Count files, @(W.Result?.Resources.Count ?? 0) resources, @Report.Usd(W.Result?.Total.Expected ?? 0) a month. The code stays in this browser tab.</p>
+        </div>
+        <div class="acts">
+            <label class="btn">Open folder<input id="pick-overview" type="file" webkitdirectory multiple @onchange="Pick" /></label>
+            <a class="btn" href="estimate">Edit the code</a>
+            @if (W.Log.Count > 0) { <button type="button" class="btn" @onclick="SaveFiles">Save changed files</button> }
+        </div>
+    </header>
+    @if (_error is not null) { <p class="msg bad" role="alert">@_error</p> }
+    @if (W.Stale || W.Result is null) { <p class="msg bad" role="status">The code has an error right now. Correct it under "Edit the code".</p> }
+
+    @if (Local)
+    {
+        <form class="ask" @onsubmit="AskModel">
+            <label for="question">Ask the model on this computer</label>
+            <div><input id="question" @bind="_question" @bind:event="oninput" placeholder="What makes the site slow?" autocomplete="off" /><button class="btn" disabled="@(_busy || string.IsNullOrWhiteSpace(_question))">@(_busy ? "Thinking" : "Ask")</button></div>
+            @if (_said is not null) { <p role="status">@_said</p> }
+        </form>
+    }
+
+    <div class="desk-grid">
+        <div class="scroll">
+            <table class="areas">
+                <thead><tr><th>Area</th><th class="n">Open</th><th class="n">Written for you</th><th class="n">On the bill</th></tr></thead>
+                <tbody>
+                    <tr class="@(_area is null ? "on" : "")"><td><button type="button" class="row" aria-pressed="@(_area is null ? "true" : "false")" @onclick="() => _area = null">Everything</button></td><td class="n">@open.Count</td><td class="n">@open.Count(f => f.Edits.Count > 0)</td><td class="n">@Effect(open)</td></tr>
+                    @foreach (var a in Enum.GetValues<Area>())
+                    {
+                        var list = open.Where(f => f.Area == a).ToList();
+                        <tr class="@(_area == a ? "on" : "")"><td><button type="button" class="row" aria-pressed="@(_area == a ? "true" : "false")" @onclick="() => _area = a">@a</button><small>@Means(a)</small></td><td class="n">@list.Count</td><td class="n">@list.Count(f => f.Edits.Count > 0)</td><td class="n">@Effect(list)</td></tr>
+                    }
+                </tbody>
+            </table>
+            <p class="fine">"On the bill" adds up the changes that Forebill can write without a decision from you. Costs that depend on use are not in it.</p>
+
+            <h2>Change log</h2>
+            @if (W.Log.Count == 0) { <p class="fine">Each change you apply is listed here with its place in the code.</p> }
+            else
+            {
+                <ol class="log">@foreach (var l in W.Log) { <li><time>@l.Time.ToString("HH:mm:ss")</time><div><b>@l.Title</b>@if (l.Address != "") { <code>@l.Address</code> }<small>@l.Area@(l.Where == "" ? "" : ", " + l.Where)@(Math.Abs(l.Cost) < 0.005m ? "" : $", {Report.Signed(l.Cost)} a month")</small></div></li> }</ol>
+                <div class="acts">@if (W.CanUndo) { <button type="button" class="btn" @onclick="W.Undo">Undo the last change</button> } <button type="button" class="btn" @onclick="SaveLog">Save the log</button></div>
+            }
+        </div>
+
+        <div class="todo">
+            <div class="todo-top">
+                <h2>@(_area?.ToString() ?? "Everything")</h2>
+                <div class="acts">
+                    @if (safe.Count > 0) { <button type="button" class="btn" @onclick="() => W.Apply(safe)">Apply @safe.Count safe @(safe.Count == 1 ? "change" : "changes")</button> }
+                    @if (check.Count > safe.Count) { <button type="button" class="btn quiet" @onclick="() => W.Apply(check)">Apply all @check.Count, I will check them</button> }
+                </div>
+            </div>
+            @if (shown.Count == 0) { <p>Nothing is open here.</p> }
+            <FixList Items="shown" OnApply="f => W.Apply([f])" />
+        </div>
+    </div>
+</section>
+@code {
+    Area? _area; string? _error, _said; string _question = ""; bool _busy;
+    // The model runs on the computer of the person who asks, so the public site does not offer it.
+    bool Local => new Uri(Nav.BaseUri).IsLoopback;
+
+    protected override void OnInitialized() { if (W.Result is null) W.OpenSample(); }
+    static List<Fix> Ready(IEnumerable<Fix> list, Risk upTo) => Fixes.Pick(list.Where(f => f.Edits.Count > 0), upTo);
+    static string Effect(IEnumerable<Fix> list) { var all = Ready(list, Risk.Check); decimal v = -all.Sum(f => f.Saving.Expected); return all.Count == 0 ? "" : Math.Abs(v) < 0.005m ? "no change" : Report.Signed(v); }
+    static string Means(Area a) => a switch
+    {
+        Area.Cost => "Pay less for the same", Area.Speed => "Grow with the traffic, faster disks", Area.Network => "Shorter paths and faster connections", Area.Interface => "Pages that open quickly on every screen",
+        Area.Reliability => "Backups, standbys, a way back", Area.Logs => "Logs, alarms and dashboards", Area.Security => "Open ports, keys, encryption", _ => "Pipelines and container images",
+    };
+
+    async Task Pick()
+    {
+        _error = null; var files = await JS.InvokeAsync<OpenFile[]>("forebill.read", "pick-overview");
+        if (files.Length == 0) { _error = "No code was found there that Forebill can read."; return; }
+        W.Open(files); _area = null;
+    }
+    async Task SaveLog() => await JS.InvokeVoidAsync("forebill.save", "forebill-log.csv", "time,area,resource,change,place,dollars a month\n" + string.Concat(W.Log.AsEnumerable().Reverse().Select(l => string.Join(",", new[] { l.Time.ToString("yyyy-MM-dd HH:mm:ss"), l.Area, l.Address, l.Title, l.Where, l.Cost.ToString("0.00") }.Select(x => "\"" + x.Replace("\"", "\"\"") + "\"")) + "\n")));
+    async Task SaveFiles() { foreach (var name in W.Changed) await JS.InvokeVoidAsync("forebill.save", name.Split('/')[^1], W.Files[name]); }
+
+    async Task AskModel()
+    {
+        if (W.Result is null) return;
+        _busy = true; _said = null; StateHasChanged();
+        try
+        {
+            var (command, say) = await Ask.Choose(".", Ask.Describe(W.Result, "us-east-1"), _question.Trim());
+            if (command is null) _said = say;
+            else if (command[0] == "review" && Fixes.TryArea(command[^1], out var area)) { _area = area; int n = W.All.Count(f => area is null || f.Area == area); _said = n == 0 ? "Nothing is open there." : $"{n} {(n == 1 ? "answer" : "answers")} under {(area?.ToString() ?? "Everything")}."; }
+            else if (command[0] == "fix") { _area = Area.Cost; _said = "These changes lower the bill."; }
+            else _said = $"The Estimate page answers this. On the command line: forebill {string.Join(' ', command)}";
+        }
+        catch (NoModelException e) { _said = char.ToUpperInvariant(e.Message[0]) + e.Message[1..] + "."; }
+        catch (TaskCanceledException) { _said = "The model took too long."; }
+        finally { _busy = false; }
+    }
+}

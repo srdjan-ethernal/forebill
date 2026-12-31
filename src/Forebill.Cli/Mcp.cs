@@ -19,6 +19,7 @@ static class Mcp
         Tool("estimate", "Monthly cost of infrastructure code, with low, expected and high amounts, savings and broken rules. Use it after writing or changing Terraform, CloudFormation, Kubernetes or similar code.", PathInput, ("details", "boolean", "Show every price line with its SKU", false)),
         Tool("diff", "What a change does to the monthly cost.", ("old", "string", "The old folder", true), ("new", "string", "The new folder", true)),
         Tool("savings", "Cheaper settings for infrastructure code, with the exact edit and the risk of each.", PathInput),
+        Tool("review", "What to improve besides the price: speed, network, interface, reliability, logs, security and delivery, with the exact edit, the risk and the cost of each. Use it after writing or changing infrastructure code, pipelines, Dockerfiles or web pages.", PathInput, ("area", "string", "all, cost, speed, network, interface, reliability, logs, security or delivery. Default: all", false)),
         Tool("fit_budget", "The least risky changes that bring the code under a monthly budget.", PathInput, ("budget", "number", "US dollars a month", true)),
         Tool("find_price", "List prices with their SKU. Use it before choosing a machine or service instead of remembering a price.", ("text", "string", "Part of a price key, such as m7g.large, az/postgres or gcp/vm/e2", true), ("region", "string", "Such as us-east-1, westeurope or us-central1", true)),
         Tool("compare_regions", "The cost of the same project in other regions.", PathInput),
@@ -65,6 +66,7 @@ static class Mcp
                 "estimate" => Full(S("path")),
                 "diff" => Diff(S("old"), S("new"), o),
                 "savings" => Savings(Session.Open(S("path"), o)),
+                "review" => Review(Session.Open(S("path"), o), a["area"]?.GetValue<string>() ?? "all"),
                 "fit_budget" => Fit(Session.Open(S("path"), o), a["budget"]?.GetValue<decimal>() ?? throw new UserError("budget is missing")),
                 "find_price" => PriceBook.ForRegion(S("region")) is { } b ? string.Join("\n", b.All.Where(p => p.Key.Contains(S("text"), StringComparison.OrdinalIgnoreCase)).OrderBy(p => p.Key).Take(40).Select(p => $"{p.Key}: ${p.First} (SKU {p.Sku})").Append($"Published {b.Published}. For each unit: hour, GB-month or request.")) : throw new UserError($"there are no prices for {S("region")}. Shipped regions: {string.Join(", ", PriceBook.ShippedRegions)}"),
                 "compare_regions" => string.Join("\n", Analysis.Regions(Session.Open(S("path"), o).Project, new Config(), Region.All()).Select(r => $"{r.Region}: {Report.Usd(r.Total.Expected)}{(r.Missing > 0 ? $", {r.Missing} resources without a price" : "")}")),
@@ -80,6 +82,13 @@ static class Mcp
     static string Diff(string old, string now, Options o) { var s = Session.Open(now, o); Report.Use(s.Config); var d = Comparison.Of(Estimator.Run(Files.Load(old, s.Region, []).Project, s.Config), s.Estimate); return Report.Text(s.Estimate, [], Policy.Check(s.Estimate, s.Config, d), d, false); }
     static string One(Fix f) => $"{Report.Usd(f.Saving.Expected)} a month, {f.Address}: {f.Title} [{f.Risk.ToString().ToLowerInvariant()}]. {f.Why} {string.Join("; ", f.Edits.Select(e => $"{e.File}:{e.Line} {(e.Old == "" ? "add" : e.Old + " ->")} {e.New.Trim()}"))}{f.Manual}";
     static string Savings(Session s) => Fixes.Find(s.Estimate, s.Config, s.Files) is { Count: > 0 } f ? string.Join("\n", f.Select(One)) : "Nothing cheaper was found.";
+    static string Review(Session s, string name)
+    {
+        if (!Fixes.TryArea(name, out var area)) throw new UserError($"there is no area {name}"); Report.Use(s.Config);
+        var all = Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files)).Where(f => area is null || f.Area == area).ToList();
+        // An assistant gets the whole text of each edit, so that it can write it.
+        return Report.Review(all) + string.Concat(all.SelectMany(f => f.Edits).Where(e => e.New.Trim().Contains('\n')).Select(e => $"\n{e.File}:{e.Line} add:\n{e.New.Trim()}\n"));
+    }
     static string Fit(Session s, decimal budget) { var r = Analysis.Fit(s.Estimate, s.Config, budget, s.Files); return $"{Report.Usd(r.Before)} -> {Report.Usd(r.After)} a month. {(r.Reached ? "The budget is met." : "The budget is not met.")}\n{string.Join("\n", r.Steps.Select(One))}"; }
     static string Limits(Session s) { var (most, items) = Analysis.Exposure(s.Estimate); return $"At most {Report.Usd(most)} a month for the parts with a limit.\n" + string.Join("\n", items.Select(i => $"{i.Address}, {i.Name}: {(i.Most is { } m ? Report.Usd(m) : "no limit")}. {i.Why}")); }
 }

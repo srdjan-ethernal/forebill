@@ -1,10 +1,15 @@
 # Forebill
 
-AI-first cloud cost estimation: what infrastructure code costs each month, before you apply it. For AWS, Azure, Google Cloud and Kubernetes.
+AI that improves your DevOps. Forebill reads infrastructure code, pipelines, Dockerfiles and web pages, finds what is slow, fragile, unsafe or too expensive, and writes the change into the code. You see the effect on the bill before you apply it.
+
+Prices cover AWS, Azure, Google Cloud and Kubernetes. The checks for speed, network, reliability, logs and security go deepest for AWS in Terraform. Azure covers databases, web apps, storage, Redis, key vaults, clusters and open ports. Kubernetes has a few, Google Cloud almost none yet.
 
 Try it in the browser: https://srdjan-ethernal.github.io/forebill/ (with a one-minute film)
 
-- **AI first.** Ask in plain words. A language model on your own computer picks the command, and the amounts come from the price lists. The model is not a public download yet.
+- **AI first.** Ask in plain words. Two language models on your own computer work out what you mean: a general one sorts the question into an area, and our own picks the command for questions about money. Built-in checks find the problems, and the amounts come from the price lists. Our model is not a public download yet.
+- **Eight areas.** Cost, speed, network, interface, reliability, logs, security and delivery. `forebill review` lists what to improve and `--apply` writes it.
+- **It adds what is missing.** Log groups, alarms and a CloudWatch dashboard for your own databases, load balancers and functions.
+- **Every change is logged.** `forebill log` shows what was written, where and when. The web version can undo it.
 - **A range, not one number.** What the code fixes is certain. What depends on traffic has a low, expected and high amount, and says where the assumption comes from.
 - **Every price can be checked.** Each line shows quantity, unit price and the SKU of the provider.
 - **Savings change the code.** 26 kinds of savings. The changed code is priced again, so the saving is calculated and not a rule of thumb.
@@ -28,6 +33,9 @@ dotnet test tests/Forebill.Tests
 
 | Command | What it answers |
 |---|---|
+| `review --area security` | What can be better? Without `--area` it covers all eight areas |
+| `review --apply` | Writes the safe improvements into the code. `--risk check` also writes those you should check first |
+| `log` | What did Forebill change in this folder? |
 | `estimate`, `top` | What does it cost, and what costs most? Group with `--by module`, `service`, `region`, `file` or `tag:Team` |
 | `diff` | What does this change do to the bill? Two folders, a plan, or `--since <commit>` |
 | `history` | Which commit made it more expensive? |
@@ -37,7 +45,7 @@ dotnet test tests/Forebill.Tests
 | `commit` | Which one-year commitments make sense? Only machines that run at the lowest point count |
 | `regions` | What would it cost elsewhere? |
 | `try --set aws_instance.web.instance_type=m7g.large,m7i.large` | What would other values cost? The code stays as it is |
-| `ask ./infra "is Ireland cheaper"` | A language model on your own computer chooses the command. The amounts come from the price lists. The model is not part of this repository |
+| `ask ./infra "is Ireland cheaper"` | Language models on your own computer choose the command. Start llama-server with any general model on port 8081 (or set `FOREBILL_GENERAL_MODEL`) and ask about speed, security, logs and the other areas. Questions about money need the Forebill model on port 8080 (or `FOREBILL_MODEL`), which is not part of this repository |
 | `forecast --growth 5` | What will each of the next 12 months cost, and when is the budget passed? |
 | `grow --users 10000` | What happens at 2, 5, 10 and 100 times the traffic? |
 | `limits` | How high can the bill go, and what has no limit? |

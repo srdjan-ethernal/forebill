@@ -4,9 +4,10 @@ window.forebill = {
         const input = document.getElementById(id), out = [];
         for (const f of input.files) {
             const path = f.webkitRelativePath ? f.webkitRelativePath.split('/').slice(1).join('/') : f.name;
-            if (!/\.(tf|tofu|tfvars|tfstate|hcl|json|ya?ml|template)$/.test(path) || /(^|\/)(node_modules|\.git)\//.test(path) || /(package-lock\.json|\.lock\.hcl)$/.test(path) || f.size > 20e6) continue;
+            const other = /\.html?$|(^|\/)(Dockerfile|Containerfile)(\.[^/]*)?$|\.Dockerfile$|\.github\/workflows\/[^/]+\.ya?ml$/.test(path);
+            if (other && f.size > 1e6 || !other && !/\.(tf|tofu|tfvars|tfstate|hcl|json|ya?ml|template)$/.test(path) || /(^|\/)(node_modules|\.git)\//.test(path) || /(package-lock\.json|\.lock\.hcl)$/.test(path) || f.size > 20e6) continue;
             const text = await f.text();
-            if (/\.(json|ya?ml|template)$/.test(path) && !/resource_changes|terraform_version|format_version|AWS::|deploymentTemplate|urn:pulumi:|apiVersion|"Modules"/i.test(text)) continue;
+            if (!other && /\.(json|ya?ml|template)$/.test(path) && !/resource_changes|terraform_version|format_version|AWS::|deploymentTemplate|urn:pulumi:|apiVersion|"Modules"/i.test(text)) continue;
             out.push({ path, text });
         }
         input.value = '';

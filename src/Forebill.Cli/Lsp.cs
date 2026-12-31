@@ -86,13 +86,13 @@ static class Lsp
     static JsonArray Actions(string file, int from, int to)
     {
         var list = new JsonArray(); if (Price(file) is not { } p) return list;
-        foreach (var f in Fixes.Find(p.E, p.S.Config, p.S.Files).Where(f => f.Edits.Count > 0))
+        foreach (var f in Fixes.Find(p.E, p.S.Config, p.S.Files).Concat(Fixes.Improve(p.E, p.S.Config, p.S.Files)).Where(f => f.Edits.Count > 0))
         {
-            var where = p.E.Project.Resources.First(r => r.Declaration == f.Address).Where; if (where?.File != p.Name) continue;
+            var where = p.E.Project.Resources.FirstOrDefault(r => r.Declaration == f.Address)?.Where; if (where?.File != p.Name) continue;
             if (!f.Edits.Any(e => e.File == p.Name && e.Line - 1 >= from && e.Line - 1 <= to) && !(where.Value.Line - 1 >= from && where.Value.Line - 1 <= to)) continue;
             var changes = new JsonObject();
             foreach (var g in f.Edits.GroupBy(e => e.File)) changes[new Uri(Path.GetFullPath(Path.Combine(p.S.Path, g.Key))).AbsoluteUri] = new JsonArray([.. g.Select(e => (JsonNode)new JsonObject { ["range"] = Range(p.S.Files![e.File], e.Start, e.End), ["newText"] = e.New })]);
-            list.Add(new JsonObject { ["title"] = $"{f.Title}: save {Report.Usd(f.Saving.Expected)} a month ({f.Risk.ToString().ToLowerInvariant()})", ["kind"] = "quickfix", ["edit"] = new JsonObject { ["changes"] = changes } });
+            list.Add(new JsonObject { ["title"] = $"{f.Title}: {Report.Effect(f)} ({f.Risk.ToString().ToLowerInvariant()})", ["kind"] = "quickfix", ["edit"] = new JsonObject { ["changes"] = changes } });
         }
         return list;
     }
@@ -101,7 +101,7 @@ static class Lsp
     {
         if (Price(file) is not { } p) return;
         var list = new JsonArray();
-        foreach (var v in Policy.Check(p.E, p.S.Config, null, Fixes.Find(p.E, p.S.Config, p.S.Files)))
+        foreach (var v in Policy.Check(p.E, p.S.Config, null, Fixes.Find(p.E, p.S.Config, p.S.Files), p.S.Files))
             if (v.Address is not null && p.E.Project.Resources.First(r => r.Address == v.Address).Where is { } w && w.File == p.Name) list.Add(new JsonObject { ["range"] = Line(Math.Max(0, w.Line - 1)), ["severity"] = v.Blocks ? 1 : 2, ["source"] = "forebill", ["code"] = v.Rule, ["message"] = v.Message });
         Write(new() { ["jsonrpc"] = "2.0", ["method"] = "textDocument/publishDiagnostics", ["params"] = new JsonObject { ["uri"] = new Uri(file).AbsoluteUri, ["diagnostics"] = list } });
     }

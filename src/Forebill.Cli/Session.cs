@@ -9,7 +9,7 @@ sealed record Options
 {
     public List<string> Rest { get; } = []; public List<string> VarFiles { get; } = []; public List<string> Sets { get; } = [];
     public string Format { get; set; } = "text"; public string Region { get; set; } = ""; public string Risk { get; set; } = "safe"; public string Platform { get; set; } = ""; public string Repo { get; set; } = ""; public string Pr { get; set; } = ""; public string Tag { get; set; } = "default";
-    public string? Config { get; set; } public string? Out { get; set; } public string? By { get; set; } public string? Currency { get; set; } public string? Since { get; set; } public string? Bill { get; set; }
+    public string Area { get; set; } = "all"; public string? Config { get; set; } public string? Out { get; set; } public string? By { get; set; } public string? Currency { get; set; } public string? Since { get; set; } public string? Bill { get; set; }
     public decimal? Budget { get; set; } public decimal? Users { get; set; } public decimal Growth { get; set; } public int? Count { get; set; }
     public bool Details { get; set; } public bool Apply { get; set; } public bool Untrusted { get; set; } public bool Help { get; set; }
 
@@ -23,7 +23,7 @@ sealed record Options
             switch (args[i])
             {
                 case "--format": o.Format = Value(); if (!Report.Formats.Contains(o.Format)) throw new UserError($"--format must be one of {string.Join(", ", Report.Formats)}"); break;
-                case "--out": o.Out = Value(); break; case "--by": o.By = Value(); break; case "--config": o.Config = Value(); break; case "--var-file": o.VarFiles.Add(Value()); break;
+                case "--out": o.Out = Value(); break; case "--area": o.Area = Value(); break; case "--by": o.By = Value(); break; case "--config": o.Config = Value(); break; case "--var-file": o.VarFiles.Add(Value()); break;
                 case "--region": o.Region = Value(); break; case "--currency": o.Currency = Value().ToUpperInvariant(); break; case "--since": o.Since = Value(); break; case "--bill": o.Bill = Value(); break;
                 case "--risk": o.Risk = Value(); if (o.Risk is not ("safe" or "check")) throw new UserError("--risk must be safe or check"); break;
                 case "--budget": o.Budget = Number(); break; case "--growth": o.Growth = Number(); break; case "--set": o.Sets.Add(Value()); break; case "--users": o.Users = Number(); break; case "--count" or "--months": o.Count = (int)Math.Min(500, Number()); break;

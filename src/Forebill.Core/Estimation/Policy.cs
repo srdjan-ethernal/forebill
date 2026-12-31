@@ -32,7 +32,7 @@ public sealed class Comparison
 
 public static class Policy
 {
-    public static List<Violation> Check(Estimate e, Config c, Comparison? diff = null, IReadOnlyList<Fix>? fixes = null)
+    public static List<Violation> Check(Estimate e, Config c, Comparison? diff = null, IReadOnlyList<Fix>? fixes = null, IReadOnlyDictionary<string, string>? files = null)
     {
         var list = new List<(Violation V, Resource? R)>();
         void Add(bool block, string rule, Resource? r, string message) => list.Add((new(block, rule, r?.Address, message), r));
@@ -64,6 +64,14 @@ public static class Policy
             foreach (var r in f.Changes.Select(x => x.Address).Distinct().Select(a => e.Project.Resources.First(r => r.Address == a)).Where(r => Applies(rule.For, r)).Take(1))
                 Add(block, f.Check, r, rule.Message ?? $"{f.Title} would save {Report.Usd(f.Saving.Expected)} a month. {f.Why}");
         }
+        // Checks other than cost become rules only when they are named, so "*" keeps its old meaning.
+        if (fixes is not null && c.Checks.Any(k => k.Block is not null && Fixes.Improvements.ContainsKey(k.Id)))
+            foreach (var f in Fixes.Improve(e, c, files))
+                if (c.Checks.LastOrDefault(k => k.Id == f.Check) is { Block: { } level } rule)
+                {
+                    var at = e.Project.Resources.FirstOrDefault(r => r.Declaration == f.Address);
+                    if (at is null || Applies(rule.For, at)) list.Add((new(level, f.Check, at?.Address, rule.Message ?? $"{(at is null ? f.Address + ": " : "")}{f.Title}. {f.Why}"), at));
+                }
         foreach (var x in c.Exemptions.Where(x => x.Until < c.Today)) Add(false, "ignore", null, $"The exception for {x.Match} ended on {x.Until:yyyy-MM-dd} and no longer counts: {x.Reason}");
         return [.. list.Where(x => !Exempt(c, x.V.Rule, x.R)).Select(x => x.V).OrderByDescending(v => v.Blocks)];
     }
@@ -88,7 +96,7 @@ public static class Policy
             if (from > 0 && up / from * 100 > b.IncreasePercent) add(b.Block, rule, null, $"This change adds {up / from * 100:0.#}%, above the limit of {b.IncreasePercent:0.#}%.");
         }
         int missing = e.NotPriced.Count(r => !part || Within(b, r.Resource));
-        if (missing > 0) add(false, rule, null, $"{missing} resources have no price, so the budget check does not include them.");
+        if (missing > 0) add(false, rule, null, missing == 1 ? "1 resource has no price, so the budget check does not include it." : $"{missing} resources have no price, so the budget check does not include them.");
         if (part && !e.Resources.Any(r => Within(b, r.Resource))) add(false, rule, null, "No resource belongs to this budget.");
     }
 

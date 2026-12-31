@@ -61,6 +61,32 @@ public static partial class Report
         return s.ToString();
     }
 
+    /// <summary>What a change does to the bill, in words.</summary>
+    public static string Effect(Fix f)
+    {
+        decimal v = -f.Saving.Expected; if (f.Edits.Count == 0 && f.Area != Area.Cost && !new[] { "page-", "job-", "image-" }.Any(f.Check.StartsWith) && Math.Abs(v) < 0.005m) return "price depends on how you do it";
+        string later = f.Metered ? (Math.Abs(v) < 0.005m ? "costs only what is used" : ", more with use") : "";
+        return Math.Abs(v) < 0.005m ? f.Metered ? later : "no extra cost" : (v > 0 ? $"costs {Usd(v)} a month" : $"saves {Usd(-v)} a month") + later;
+    }
+
+    /// <summary>Everything that can be improved, grouped by area.</summary>
+    public static string Review(IReadOnlyList<Fix> all, bool details = true)
+    {
+        var s = new StringBuilder(); if (all.Count == 0) return "Nothing to improve was found.\n";
+        foreach (var g in all.GroupBy(f => f.Area).OrderBy(g => g.Key))
+        {
+            s.Append($"{g.Key} ({g.Count()})\n");
+            foreach (var f in g)
+            {
+                s.Append($"  {f.Address}: {f.Title}  [{f.Risk.ToString().ToLowerInvariant()}, {Effect(f)}]\n");
+                if (details) s.Append($"      {f.Why}\n      {(f.Edits.Count > 0 ? string.Join("\n      ", f.Edits.Select(e => $"{e.File}:{e.Line}  {(e.Old != "" ? $"{e.Old} -> {e.New.Trim()}" : e.New.Trim().Split('\n') is { Length: > 1 } l ? $"add {l.Length} lines: {l[0].Trim().TrimEnd('{', ' ')}" : "add " + e.New.Trim())}")) : "By hand: " + f.Manual)}\n");
+            }
+            s.Append('\n');
+        }
+        int ready = all.Count(f => f.Edits.Count > 0); s.Append(all.Count == 1 ? $"1 improvement. {(ready == 1 ? "Forebill can write it into the code." : "It has to be made by hand.")}\n" : $"{all.Count} improvements. Forebill can write {ready} of them into the code.\n");
+        return s.ToString();
+    }
+
     static string Cell(string s) => s.Replace("|", "\\|").Replace("\n", " ").Replace("<", "&lt;");
 
     /// <summary>The text of a pull request comment.</summary>

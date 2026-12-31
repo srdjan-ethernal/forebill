@@ -19,8 +19,11 @@ public sealed record Edit(string File, int Line, int Start, int End, string Old,
 /// <summary>One proposal. The saving is never a rule of thumb: the changed code is priced again.</summary>
 public sealed record Fix(string Id, string Address, string Title, string Why, Risk Risk, Money Saving, IReadOnlyList<Edit> Edits, string? Manual, IReadOnlyList<(string Address, string Path, object? Value)> Changes)
 {
+    public Area Area { get; init; }
+    /// <summary>The change also costs something for each GB or each machine that is used later.</summary>
+    public bool Metered { get; init; }
     /// <summary>The name of the check that found it, see "forebill checks".</summary>
-    public string Check => Fixes.Catalog.Keys.OrderByDescending(k => k.Length).FirstOrDefault(k => Id[(Id.LastIndexOf('/') + 1)..].StartsWith(k, StringComparison.Ordinal)) ?? "";
+    public string Check => Area != Area.Cost ? Id[(Id.LastIndexOf('/') + 1)..] : Fixes.Catalog.Keys.OrderByDescending(k => k.Length).FirstOrDefault(k => Id[(Id.LastIndexOf('/') + 1)..].StartsWith(k, StringComparison.Ordinal)) ?? "";
     /// <summary>Fixes that touch the same setting exclude each other, and so do two kinds of the same step such as "newer" and "arm".</summary>
     public bool Conflicts(Fix other) => Changes.Any(c => other.Changes.Any(o => o.Address == c.Address && (o.Path == c.Path || o.Path == "_removed" || c.Path == "_removed")));
 }

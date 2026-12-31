@@ -21,14 +21,15 @@ public static class KubernetesLoader
             if (Workloads.Contains(kind))
             {
                 string at = kind switch { "Pod" => "spec", "CronJob" => "spec.jobTemplate.spec.template.spec", _ => "spec.template.spec" };
-                decimal cpu = 0, memory = 0, cpuLimit = 0, memoryLimit = 0; bool missing = false; 
+                decimal cpu = 0, memory = 0, cpuLimit = 0, memoryLimit = 0; bool missing = false, probe = false;
                 foreach (var c in (Tree.At(t, at + ".containers") as List<object?>) ?? [])
                 {
                     var (q, m) = (Cpu(Tree.At(c, "resources.requests.cpu") ?? Tree.At(c, "resources.limits.cpu")), Bytes(Tree.At(c, "resources.requests.memory") ?? Tree.At(c, "resources.limits.memory")));
                     if (q is null && m is null) missing = true;
+                    if (Tree.At(c, "readinessProbe") is null && Tree.At(c, "ports") is not null) probe = true;
                     cpu += q ?? 0; memory += m ?? 0; cpuLimit += Cpu(Tree.At(c, "resources.limits.cpu")) ?? q ?? 0; memoryLimit += Bytes(Tree.At(c, "resources.limits.memory")) ?? m ?? 0;
                 }
-                var v = new Dictionary<string, object?> { ["kind"] = kind, ["cpu"] = cpu, ["memory_gb"] = memory, ["cpu_limit"] = cpuLimit, ["memory_limit_gb"] = memoryLimit, ["missing_requests"] = missing, ["replicas"] = Tree.At(t, "spec.replicas") ?? 1m, ["schedule"] = Tree.At(t, "spec.schedule") };
+                var v = new Dictionary<string, object?> { ["kind"] = kind, ["cpu"] = cpu, ["memory_gb"] = memory, ["cpu_limit"] = cpuLimit, ["memory_limit_gb"] = memoryLimit, ["missing_requests"] = missing, ["missing_probe"] = probe, ["replicas"] = Tree.At(t, "spec.replicas") ?? 1m, ["schedule"] = Tree.At(t, "spec.schedule") };
                 if (scalers.Select(s => s.Tree).FirstOrDefault(s => Tree.At(s, "spec.scaleTargetRef.name") as string == name && Tree.At(s, "spec.scaleTargetRef.kind") as string == kind && (Tree.At(s, "metadata.namespace") as string ?? "default") == space) is { } hpa) { v["min_replicas"] = Tree.At(hpa, "spec.minReplicas") ?? 1m; v["max_replicas"] = Tree.At(hpa, "spec.maxReplicas"); }
                 Add("k8s_workload", v);
                 if (kind == "StatefulSet") foreach (var claim in Tree.At(t, "spec.volumeClaimTemplates") as List<object?> ?? []) Add("k8s_volume_claim", new() { ["gb"] = Bytes(Tree.At(claim, "spec.resources.requests.storage")), ["storage_class"] = Tree.At(claim, "spec.storageClassName"), ["count"] = Tree.At(t, "spec.replicas") ?? 1m }, $"{kind}/{space}/{name}/{Evaluator.Text(Tree.At(claim, "metadata.name"))}");

@@ -1,11 +1,11 @@
 @page "/"
 @inject IJSRuntime JS
-<PageTitle>Forebill: know the cloud bill before you apply</PageTitle>
+<PageTitle>Forebill: AI that improves your DevOps</PageTitle>
 <section class="hero">
     <div class="say">
-        <h1 tabindex="-1">Know the cloud bill before you apply</h1>
-        <p><b>AI-first cloud cost estimation.</b> Forebill reads infrastructure code for AWS, Azure, Google Cloud and Kubernetes and prices it with list prices. You see what is certain, what depends on traffic, and which line to change to pay less.</p>
-        <p class="go"><a class="btn main" href="estimate">Price your code</a> <span>Free, no account. The code stays in your browser.</span></p>
+        <h1 tabindex="-1">AI that improves your DevOps</h1>
+        <p>Forebill reads your infrastructure code, pipelines and web pages. It finds what is slow, fragile, unsafe or too expensive, and writes the change into the code. You see the effect on the bill before you apply anything.</p>
+        <p class="go"><a class="btn main" href="overview">See what it finds</a> <span>Free, no account. The code stays in your browser.</span></p>
         <div class="demo">
             <p>The example shop, each month</p>
             <strong>@Report.Usd(_now.Total.Expected)</strong>
@@ -21,18 +21,34 @@
     <video controls preload="none" poster="video/poster.jpg" width="1920" height="1080" src="video/forebill.mp4"></video>
 </section>
 
+<section class="band" id="areas">
+    <h2>Eight areas, one list of changes</h2>
+    <p class="lead">In the example shop Forebill finds @_all.Count improvements and can write @_all.Count(f => f.Edits.Count > 0) of them itself. The checks go deepest for AWS in Terraform, with a smaller set for Azure.</p>
+    <div class="cols">
+        <div><h3>Speed</h3><p>Machines that grow with the traffic, and disks that keep up with the database.</p></div>
+        <div><h3>Network</h3><p>A direct path to storage instead of a paid detour, and faster secure connections.</p></div>
+        <div><h3>Interface</h3><p>Pages that open sooner: compression, HTTP/3, scripts that do not block, images that wait their turn, a layout that fits phones.</p></div>
+        <div><h3>Reliability</h3><p>Backups, standbys, disks that do not run full, and a way back after a bad release.</p></div>
+        <div><h3>Logs and dashboards</h3><p>Where logs, alarms or a dashboard are missing, Forebill adds them for your own databases, load balancers and functions.</p></div>
+        <div><h3>Security</h3><p>Ports open to the internet, public databases, plain HTTP and missing encryption.</p></div>
+        <div><h3>Delivery</h3><p>Pipelines that hang or download everything again, and container images that build slowly or run as root.</p></div>
+        <div><h3>Cost</h3><p>@Fixes.Catalog.Count kinds of savings. Each one is priced again with the changed code.</p></div>
+    </div>
+    <p class="go" style="margin-top:26px"><a class="btn" href="overview">Open the overview</a> <span>Apply one change or all safe ones, follow them in the log, and undo what you do not want.</span></p>
+</section>
+
 <section class="band" id="ai">
     <h2>AI first: ask, and it finds the answer</h2>
-    <p class="lead">Ask about the bill in plain words. Our own language model picks the right command, and the price lists give the amounts. The model never makes up a price.</p>
+    <p class="lead">Ask in plain words. A general language model sorts your question into one of the eight areas. Our own model takes over when it is about money. Built-in checks find the problem and the price lists give the amounts, so a model never makes up either.</p>
     <div class="cols">
         <div>
             <h3>It runs on your computer</h3>
-            <p>The model is small enough for a normal PC. Your question and your code are not sent to an AI service.</p>
+            <p>Both models are small enough for a normal PC. Your question and your code are not sent to an AI service.</p>
             <h3>It knows its job</h3>
-            <p>You see the command it chose, so you can check it or run it again. A question that is not about the cost of the project gets no guess.</p>
+            <p>You see the command it chose, so you can check it or run it again. A question that has nothing to do with the project gets no guess.</p>
             <h3>It works with your AI assistant</h3>
-            <p>Assistants can ask Forebill for prices through MCP before they suggest a change.</p>
-            <p><small>Questions work on the command line, not in this browser version. The model is not a public download yet.</small></p>
+            <p>Assistants can ask Forebill for a review and for prices through MCP before they suggest a change.</p>
+            <p><small>Questions work on the command line, not in this browser version. Our own model is not a public download yet. The general one can be any model that llama.cpp runs.</small></p>
         </div>
         <pre><code>$ forebill ask shop "how do I get under 1000 dollars a month"
 
@@ -62,7 +78,7 @@ $1,149 -&gt; $997.68 a month. This meets the budget.</code></pre>
 </section>
 
 <section class="band">
-    <h2>It also looks ahead</h2>
+    <h2>The bill, also in the future</h2>
     <div class="cols">
         <div><h3>More traffic</h3><p>The bill at 2, 5, 10 and 100 times the traffic, the cost for each user, and which scaling limit you reach first.</p></div>
         <div><h3>The next 12 months</h3><p>The bill of each month with growing traffic and known price rises, and the month when it passes your budget.</p></div>
@@ -105,7 +121,10 @@ $1,149 -&gt; $997.68 a month. This meets the budget.</code></pre>
             <p>Put limits in <code>forebill.hcl</code>. When a change breaks one, the command ends with code 2 and the pipeline stops.</p>
             <p>If something cannot be priced, it is listed by name with the reason. It is never counted as zero in silence.</p>
         </div>
-        <div class="stack"><pre><code>forebill estimate ./infra
+        <div class="stack"><pre><code>forebill review ./infra
+forebill review ./infra --area security --apply
+forebill log ./infra
+forebill estimate ./infra
 forebill diff ./main ./my-branch --format md
 forebill fix ./infra --apply
 forebill fit ./infra --budget 2000
@@ -125,7 +144,7 @@ deny "no-gpu" {
     </div>
 </section>
 @code {
-    Estimate _start = default!, _now = default!; List<Fix> _offers = []; readonly HashSet<string> _on = []; Config _config = default!;
+    Estimate _start = default!, _now = default!; List<Fix> _offers = [], _all = []; readonly HashSet<string> _on = []; Config _config = default!;
     static int Count => Estimator.Supported.Values.Sum(v => v.Count);
     decimal _saved => _start.Total.Expected - _now.Total.Expected;
 
@@ -134,7 +153,7 @@ deny "no-gpu" {
         var files = Workbench.Sample();
         _config = Config.Parse(files[Config.FileName]);
         _now = _start = Estimator.Run(TerraformLoader.Load(files), _config);
-        _offers = [.. Fixes.Find(_start, _config, files).Take(8)];
+        var savings = Fixes.Find(_start, _config, files); _offers = [.. savings.Take(8)]; _all = [.. Fixes.Improve(_start, _config, files), .. savings];
     }
     protected override async Task OnAfterRenderAsync(bool first) { if (first) await JS.InvokeVoidAsync("forebill.toHash"); }
 

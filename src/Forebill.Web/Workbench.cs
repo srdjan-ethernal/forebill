@@ -5,6 +5,7 @@ using Forebill.Loading;
 
 namespace Forebill.Web;
 
+public sealed record Entry(DateTime Time, string Area, string Address, string Title, string Where, decimal Cost);
 public sealed record OpenFile(string Path, string Text);
 
 /// <summary>Everything the estimate page works on. It stays in this browser tab.</summary>
@@ -19,6 +20,8 @@ public sealed class Workbench
 
     public Estimate? Result { get; private set; }
     public List<Fix> Fixes { get; private set; } = [];
+    /// <summary>Everything that can be improved, also what is not about the price.</summary>
+    public List<Fix> All { get; private set; } = [];
     public List<Violation> Violations { get; private set; } = [];
     public Comparison? Diff { get; private set; }
     public string? ConfigError { get; private set; }
@@ -38,13 +41,13 @@ public sealed class Workbench
     }
     static bool IsPlan(string path, string text) => path.EndsWith(".tfstate") || path.EndsWith(".json") && (PlanLoader.LooksLikePlan(text) || text.Contains("\"urn:pulumi:"));
 
-    public void OpenSample(string id = "shop") { Reset(); Files = Sample(id); Current = Files.Keys.First(k => k != Config.FileName); Run(); }
+    public void OpenSample(string id = "shop") { Reset(); Files = Sample(id); Current = Files.Keys.OrderBy(k => k.Contains('/')).First(k => k != Config.FileName); Run(); }
 
     public void Open(IReadOnlyList<OpenFile> files)
     {
         Reset();
         if (!files.Any(f => IsCode(f.Path)) && files.FirstOrDefault(f => IsPlan(f.Path, f.Text)) is { } plan) (Plan, PlanName) = (plan.Text, plan.Path);
-        foreach (var f in files) if (!IsPlan(f.Path, f.Text) && (IsCode(f.Path) || f.Path.EndsWith(".tfvars") || f.Path.EndsWith(".hcl") || f.Path.EndsWith("modules.json") || Source.IsCode(f.Text, f.Path))) Files[f.Path] = f.Text;
+        foreach (var f in files) if (!IsPlan(f.Path, f.Text) && (IsCode(f.Path) || f.Path.EndsWith(".tfvars") || f.Path.EndsWith(".hcl") || f.Path.EndsWith("modules.json") || Estimation.Fixes.IsPage(f.Path) || Estimation.Fixes.IsDockerfile(f.Path) || Estimation.Fixes.IsPipeline(f.Path) || Source.IsCode(f.Text, f.Path))) Files[f.Path] = f.Text;
         var folders = Folders;
         Root = folders.Contains("") ? "" : folders.OrderBy(f => f.Count(c => c == '/')).ThenBy(f => f.Contains("module")).FirstOrDefault() ?? "";
         Current = Files.Keys.Where(k => IsCode(k) || Folders.Count == 0 && !k.EndsWith(".hcl")).OrderBy(k => FolderOf(k) != Root).ThenBy(k => !k.EndsWith("main.tf")).FirstOrDefault() ?? Files.Keys.FirstOrDefault();
@@ -61,7 +64,7 @@ public sealed class Workbench
     /// <summary>Changes with every new result, so that panels know when to work again.</summary>
     public int Version { get; private set; }
 
-    void Reset() { Files = []; Plan = null; Root = ""; Current = null; Typed.Clear(); Baseline = null; Result = null; }
+    void Reset() { Files = []; Plan = null; Root = ""; Current = null; Typed.Clear(); Baseline = null; Result = null; Log.Clear(); _undo.Clear(); }
 
     static string FolderOf(string path) => path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
     public List<string> Folders => [.. Files.Keys.Where(IsCode).Select(FolderOf).Distinct().Order()];
@@ -106,16 +109,34 @@ public sealed class Workbench
         Diagnostics = project.Diagnostics;
         Stale = Result is not null && Diagnostics.Any(d => d.Severity == Severity.Error && d.File is not null && d.File != Config.FileName && project.Resources.Count < Result.Resources.Count);
         // Fixes point at positions in the text, so they are not offered for text that changed since.
-        if (Stale) { Fixes = []; return; }
+        if (Stale) { Fixes = []; All = []; return; }
         Result = Estimator.Run(project, _config);
         Fixes = Estimation.Fixes.Find(Result, _config, Plan is null ? _view : null);
+        All = [.. Estimation.Fixes.Improve(Result, _config, Plan is null ? _view : null), .. Fixes];
         var before = Plan is not null ? project.Before is null ? null : Estimator.Run(project.Before, _config) : Baseline;
         Diff = before is null ? null : Comparison.Of(before, Result);
-        Violations = Policy.Check(Result, _config, Diff, Fixes); Advice = Estimation.Fixes.Advice(project, _config); Version++;
+        Violations = Policy.Check(Result, _config, Diff, Fixes, Plan is null ? _view : null); Advice = Estimation.Fixes.Advice(project, _config); Version++;
+    }
+
+    /// <summary>What was changed in this tab, newest first.</summary>
+    public List<Entry> Log { get; } = [];
+    /// <summary>Files that differ from what was opened.</summary>
+    public IEnumerable<string> Changed => _undo.Count == 0 ? [] : Files.Where(f => _undo.Last().Files.GetValueOrDefault(f.Key) != f.Value).Select(f => f.Key);
+    public bool CanUndo => _undo.Count > 0;
+    readonly Stack<(Dictionary<string, string> Files, string? Current)> _undo = [];
+
+    public void Undo()
+    {
+        if (!_undo.TryPop(out var last)) return;
+        decimal from = Result?.Total.Expected ?? 0; (Files, Current) = last; Run();
+        Log.Insert(0, new(DateTime.Now, "Undone", "", "The last change was taken back", "", (Result?.Total.Expected ?? 0) - from));
     }
 
     public void Apply(IReadOnlyList<Fix> fixes)
     {
+        if (fixes.Count == 0) return;
+        _undo.Push((new(Files), Current));
+        foreach (var f in fixes) Log.Insert(0, new(DateTime.Now, f.Area.ToString(), f.Address, f.Title, string.Join(", ", f.Edits.Select(e => $"{e.File}:{e.Line}").Distinct()), -f.Saving.Expected));
         var next = Estimation.Fixes.Rewrite(_view, fixes);
         foreach (var path in Files.Keys.ToList()) Files[path] = next[Relative(path, Root)];
         if (fixes.SelectMany(f => f.Edits).FirstOrDefault() is { } e) Current = Files.Keys.First(k => Relative(k, Root) == e.File);

@@ -17,6 +17,9 @@
     <ProjectReference Include="..\Forebill.Core\Forebill.Core.csproj" />
     <EmbeddedResource Include="..\..\samples\shop\main.tf" LogicalName="shop/main.tf" />
     <EmbeddedResource Include="..\..\samples\shop\forebill.hcl" LogicalName="shop/forebill.hcl" />
+    <EmbeddedResource Include="..\..\samples\shop\web\index.html" LogicalName="shop/web/index.html" />
+    <EmbeddedResource Include="..\..\samples\shop\web\Dockerfile" LogicalName="shop/web/Dockerfile" />
+    <EmbeddedResource Include="..\..\samples\shop\.github\workflows\deploy.yml" LogicalName="shop/.github/workflows/deploy.yml" />
     <EmbeddedResource Include="..\..\samples\azure\main.tf" LogicalName="azure/main.tf" />
     <EmbeddedResource Include="..\..\samples\google\main.tf" LogicalName="google/main.tf" />
     <EmbeddedResource Include="..\..\samples\cloudformation\template.yaml" LogicalName="cloudformation/template.yaml" />

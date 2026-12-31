@@ -149,3 +149,20 @@ pre{margin:0;padding:18px;background:var(--stripe);overflow-x:auto;line-height:1
 .versus.three th,.versus.three td{width:25%}.versus.three{min-width:860px}
 .versus.three .less td:nth-child(3){font-weight:400}.versus.three .less td:nth-child(4){font-weight:600}
 .film video{display:block;width:100%;max-width:1040px;height:auto;margin-top:24px;background:var(--desk)}
+
+.desk{padding:22px max(3vw,16px) 60px}
+.desk-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:12px 32px}.desk-top h1{font-size:clamp(32px,4vw,48px)}.desk-top p{margin:8px 0 0;color:var(--soft)}
+.desk-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,3vw,56px);margin-top:26px;align-items:start}
+.desk h2{font-size:26px}.areas{width:100%;border-collapse:collapse}
+.areas th{font-size:14px;color:var(--soft);text-align:left;padding:8px 10px;border-bottom:1px solid var(--green);vertical-align:bottom}
+.areas td{padding:8px 10px;vertical-align:top;border-bottom:1px solid var(--rule)}.areas td small{display:block;color:var(--soft)}
+.areas .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.areas th.n{white-space:normal}.areas .on{background:var(--stripe)}.areas .on .row{font-weight:600}
+.desk .scroll h2{margin:30px 0 8px}
+.log{list-style:none;margin:8px 0;padding:0}.log li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--rule)}
+.log time{font:14px/1.6 var(--mono);color:var(--soft)}.log code,.log small{display:block}.log small{color:var(--soft)}
+.todo-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 20px}.todo-top .acts{margin:0}
+.diff .place{margin-left:10px}.save span{display:block;color:var(--soft);font-size:15px}.save.more b{color:var(--ink)}.fixes .effect{color:var(--soft)}
+.diff summary{cursor:pointer;min-height:32px}.diff details pre{font-size:13px;margin:6px 0;max-height:360px;overflow:auto}
+.ask{margin-top:22px;padding:16px 18px;background:var(--stripe)}.ask label{font-weight:600}.ask div{display:flex;gap:8px;margin-top:8px}.ask p{margin:10px 0 0}
+.ask input{flex:1;min-height:44px;font:16px Plex,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--green);border-radius:3px;padding:6px 12px}
+@media(max-width:960px){.desk-grid{grid-template-columns:minmax(0,1fr)}}

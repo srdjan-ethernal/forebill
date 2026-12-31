@@ -87,7 +87,7 @@ public sealed class Config
                         c.Deny.Add(new(Label(), type, attr, Rx(v["matches"], "matches"), v.GetValueOrDefault("message") as string, IsBlock(v), b.Type == "allow", For())); break;
                     case "check":
                         Only("level", "message", "only_new", "only");
-                        if (Label() != "*" && !Fixes.Catalog.ContainsKey(Label())) throw Bad($"there is no check {Label()}. See: forebill checks");
+                        if (Label() != "*" && !Fixes.Catalog.ContainsKey(Label()) && !Fixes.Improvements.ContainsKey(Label())) throw Bad($"there is no check {Label()}. See: forebill checks");
                         c.Checks.Add(new(Label(), v.GetValueOrDefault("level") is "off" ? null : IsBlock(v), v.GetValueOrDefault("message") as string, For())); break;
                     case "ignore":
                         Only("rule", "reason", "until");
