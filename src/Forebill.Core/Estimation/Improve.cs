@@ -26,6 +26,11 @@ public static partial class Fixes
         ["pod-disruption"] = (Area.Reliability, 2, "Deployments that maintenance can stop completely"), ["memory-limit"] = (Area.Reliability, 2, "Containers that can take all memory of a machine"), ["job-overlap"] = (Area.Reliability, 2, "Scheduled jobs that can run twice at the same time"), ["pod-image"] = (Area.Delivery, 1, "Pods with an image without a version"),
         ["pipeline-rights"] = (Area.Security, 2, "Pipelines whose key may do more than needed"), ["pipeline-input"] = (Area.Security, 1, "Pipelines that run text or code from strangers"), ["action-version"] = (Area.Security, 2, "Actions of others that can change at any time"),
         ["restart-policy"] = (Area.Reliability, 2, "Compose services that stay down after a crash"), ["database-files"] = (Area.Reliability, 1, "Databases in containers without a place for their data"), ["container-logs"] = (Area.Logs, 2, "Containers whose logs can fill the disk"),
+        ["server-version"] = (Area.Security, 3, "Web servers that tell their exact version"), ["folder-listing"] = (Area.Security, 2, "Web servers that show the list of files"), ["path-escape"] = (Area.Security, 1, "Web servers that give out files next to a folder"), ["open-proxy"] = (Area.Security, 1, "Web servers that send requests wherever a visitor wants"),
+        ["redirect-text"] = (Area.Security, 2, "Redirects that a stranger can add headers to"), ["lost-headers"] = (Area.Security, 2, "Pages that lose the safety headers of the site"), ["plain-http"] = (Area.Security, 1, "Sites that also answer without encryption"), ["browser-cache"] = (Area.Interface, 2, "Sites whose files the browser asks for again"),
+        ["upstream-connections"] = (Area.Network, 2, "Web servers that open a new connection for every request"), ["site-logs"] = (Area.Logs, 2, "Sites that throw their logs away"),
+        ["data-loss"] = (Area.Reliability, 1, "Database changes that delete data"), ["whole-table"] = (Area.Reliability, 1, "Database changes without WHERE"), ["table-lock"] = (Area.Reliability, 1, "Database changes that stop the site while they run"),
+        ["required-column"] = (Area.Delivery, 1, "Database changes that fail when the table has rows"), ["rename-in-use"] = (Area.Delivery, 2, "Renamed columns that the running program still uses"),
         ["old-runs"] = (Area.Delivery, 2, "Pipelines that go on after a newer commit"), ["pipeline-image"] = (Area.Delivery, 2, "Pipelines with a build image without a version"),
         ["job-timeout"] = (Area.Delivery, 2, "Pipeline jobs that can hang for six hours"), ["job-cache"] = (Area.Delivery, 2, "Pipelines that download every package again"), ["image-tag"] = (Area.Delivery, 1, "Images built on a moving version"), ["image-layers"] = (Area.Delivery, 2, "Images that install every package again"), ["image-user"] = (Area.Delivery, 2, "Containers that run as root"),
     };
@@ -40,6 +45,7 @@ public static partial class Fixes
         var costs = res.ToDictionary(r => r.Address, r => estimate.Resources.First(x => x.Resource == r).Total);
         bool Has(Resource r, string type) => res.Any(o => o.Type == type && Refers(o.Values, r));
         bool Any(string type) => res.Any(o => o.Type == type);
+        static Resource Place(string address) => new() { Address = address, Type = "file", Region = "", Values = [] };
         bool Allowed(string check, Resource? r) => !config.Checks.Any(c => c.Id == check && c.Block is null) && !Policy.Exempt(config, check, r);
 
         // Templates in other formats are read for their price only. A setting that is missing there says nothing.
@@ -484,7 +490,7 @@ public static partial class Fixes
                     break;
             }
         }
-        if (files is not null) { Dashboard(); AzureDashboard(); GoogleDashboard(); foreach (var f in Texts(files, x => Allowed(x, null))) result.Add(f); Clusters(); }
+        if (files is not null) { Dashboard(); AzureDashboard(); GoogleDashboard(); foreach (var f in Texts(files, (check, path) => Allowed(check, Place(path)), config.WholeHistory)) result.Add(f); Clusters(); }
         return [.. result.OrderBy(f => Improvements[f.Check].Weight).ThenBy(f => f.Edits.Count == 0).ThenBy(f => f.Risk).ThenBy(f => f.Area)];
 
         void Clusters()
@@ -501,7 +507,7 @@ public static partial class Fixes
         // One dashboard for the parts that show how the project is doing.
         void Dashboard()
         {
-            if (Any("aws_cloudwatch_dashboard") || !Allowed("dashboard", null)) return;
+            if (Any("aws_cloudwatch_dashboard") || !Allowed("dashboard", Place("aws_cloudwatch_dashboard.overview"))) return;
             var seen = new List<(Resource R, string Title, string Stat, string Unit, string[] Lines)>();
             foreach (var r in res.Where(r => r.Address == r.Declaration && !r.Address.StartsWith("module.") && r.Declared?.File.EndsWith(".tf") == true && config.IsProduction(r)))
             {
@@ -541,7 +547,7 @@ public static partial class Fixes
 
         void AzureDashboard()
         {
-            if (Any("azurerm_portal_dashboard") || Any("azurerm_dashboard") || !Allowed("dashboard", null)) return;
+            if (Any("azurerm_portal_dashboard") || Any("azurerm_dashboard") || !Allowed("dashboard", Place("azurerm_portal_dashboard.overview"))) return;
             var seen = new List<(Resource R, string Title, string Space, (string Metric, int How, string Label)[] Lines)>(); const int sum = 1, most = 3, mean = 4;
             foreach (var r in Parts("azurerm_").Where(r => r.Get("resource_group_name") is not null && r.Get("location") is not null))
             {
@@ -573,7 +579,7 @@ public static partial class Fixes
 
         void GoogleDashboard()
         {
-            if (Any("google_monitoring_dashboard") || !Allowed("dashboard", null)) return;
+            if (Any("google_monitoring_dashboard") || !Allowed("dashboard", Place("google_monitoring_dashboard.overview"))) return;
             var seen = new List<(Resource R, string Title, (string Filter, string Align, string Reduce, string By)[] Lines)>();
             foreach (var r in Parts("google_"))
             {

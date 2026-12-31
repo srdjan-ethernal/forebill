@@ -38,6 +38,8 @@ public sealed class Config
     public Regex? Production { get; set; }
     /// <summary>The date used for support deadlines and exceptions. Tests and the price calendar set another one.</summary>
     public DateOnly Today { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+    /// <summary>Read every migration, not only the newest. Used when two versions of a project are compared.</summary>
+    public bool WholeHistory { get; set; }
     public List<string> RequiredTags { get; } = [];
     public bool TagsBlock { get; set; } = true;
     public List<string> Regions { get; } = [];

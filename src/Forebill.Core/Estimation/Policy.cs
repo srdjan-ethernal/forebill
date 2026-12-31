@@ -76,6 +76,14 @@ public static class Policy
         return [.. list.Where(x => !Exempt(c, x.V.Rule, x.R)).Select(x => x.V).OrderByDescending(v => v.Blocks)];
     }
 
+    /// <summary>The settings with one more accepted risk. The reason stays in the repository, next to the code.</summary>
+    public static string Accept(string settings, Fix f, string reason, DateOnly? until)
+    {
+        static string Q(string s) => "\"" + System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim().Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("${", "$${").Replace("%{", "%%{") + "\"";
+        if (reason.Trim().Length < 5) throw new ArgumentException("write a reason, so that others understand it later");
+        return $"{settings.TrimEnd()}{(settings.Trim() == "" ? "" : "\n\n")}ignore {Q(f.Address)} {{\n  rule   = {Q(f.Check)}\n  reason = {Q(reason)}\n{(until is { } d ? $"  until  = \"{d:yyyy-MM-dd}\"\n" : "")}}}\n";
+    }
+
     public static bool Exempt(Config c, string rule, Resource? r) => r is not null && c.Exemptions.Any(x => !(x.Until < c.Today) && (x.Rule is null || x.Rule == rule) && Config.Matches(x.Match, r));
 
     static bool Within(Budget b, Resource r) =>

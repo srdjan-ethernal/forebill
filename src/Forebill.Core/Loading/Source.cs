@@ -6,8 +6,8 @@ namespace Forebill.Loading;
 public static class Source
 {
     static readonly string[] Wanted = [".tf", ".tofu", ".tfvars", ".hcl", ".json", ".yaml", ".yml", ".template", ".tfstate"];
-    /// <summary>Files worth reading from disk.</summary>
-    public static bool Wants(string name) => (Wanted.Any(w => name.EndsWith(w, StringComparison.OrdinalIgnoreCase)) || Estimation.Fixes.IsPage(name) || Estimation.Fixes.IsDockerfile(name)) && !name.EndsWith("package-lock.json") && !name.EndsWith(".terraform.lock.hcl");
+    /// <summary>Files worth reading from disk, by their path in the project.</summary>
+    public static bool Wants(string name) => (Wanted.Any(w => name.EndsWith(w, StringComparison.OrdinalIgnoreCase)) || Estimation.Fixes.IsText(name)) && !name.EndsWith("package-lock.json") && !name.EndsWith(".terraform.lock.hcl");
 
     public static bool IsCode(string text, string name) => name.EndsWith(".tf") || name.EndsWith(".tofu") || name.EndsWith("terragrunt.hcl") || name.EndsWith(".tfstate")
         || name.EndsWith(".json") && (PlanLoader.LooksLikePlan(text) || text.Contains("\"AWS::") || text.Contains("deploymentTemplate", StringComparison.OrdinalIgnoreCase) || text.Contains("\"urn:pulumi:") || text.Contains("\"apiVersion\"") && text.Contains("\"kind\""))

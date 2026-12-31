@@ -1,8 +1,8 @@
 # Forebill
 
-AI that improves your DevOps. Forebill reads infrastructure code, pipelines, Dockerfiles, Docker Compose files and web pages, finds what is slow, fragile, unsafe or too expensive, and writes the change into the code. You see the effect on the bill before you apply it.
+AI that improves your DevOps. Forebill reads infrastructure code, pipelines, Dockerfiles, Docker Compose files, nginx files, database migrations and web pages, finds what is slow, fragile, unsafe or too expensive, and writes the change into the code. You see the effect on the bill before you apply it.
 
-Prices cover AWS, Azure, Google Cloud and Kubernetes. The checks for speed, network, reliability, logs and security go deepest for AWS in Terraform. Azure covers databases, web apps, storage, Redis, key vaults, clusters and open ports. Google Cloud covers Cloud SQL, storage, networks, load balancers, machine groups and open ports. Kubernetes covers rights, secrets, images, memory, copies, maintenance and open services. Pipelines are read for GitHub, GitLab and Azure DevOps. For GitLab, Forebill writes a cache for npm and pip and lets jobs that only build or test be stopped. For Azure DevOps it writes the cache. Docker Compose covers open database ports, secrets, moving versions, restarts, logs that fill the disk and databases without a place for their data.
+Prices cover AWS, Azure, Google Cloud and Kubernetes. The checks for speed, network, reliability, logs and security go deepest for AWS in Terraform. Azure covers databases, web apps, storage, Redis, key vaults, clusters and open ports. Google Cloud covers Cloud SQL, storage, networks, load balancers, machine groups and open ports. Kubernetes covers rights, secrets, images, memory, copies, maintenance and open services. Pipelines are read for GitHub, GitLab and Azure DevOps. For GitLab, Forebill writes a cache for npm and pip and lets jobs that only build or test be stopped. For Azure DevOps it writes the cache. Docker Compose covers open database ports, secrets, moving versions, restarts, logs that fill the disk and databases without a place for their data. For nginx, Forebill writes compression, HTTP/2, newer encryption and three security fixes. Migrations in SQL are only read, because a file that has run must not change: it warns about deleted data, changes without `WHERE`, locks on large tables, columns that break the release and names that the running program still uses.
 
 Try it in the browser: https://srdjan-ethernal.github.io/forebill/ (with a one-minute film)
 
@@ -37,11 +37,13 @@ dotnet test tests/Forebill.Tests
 | `review --apply` | Writes the safe improvements into the code. `--risk check` also writes those you should check first |
 | `review --since main` | What does this change add or solve? Older problems are only counted. `--strict` ends with code 2 when it adds one, so a pipeline can stop it |
 | `brief` | What should I do first? A general language model on port 8081 picks three of the problems that the checks found and says why in plain words. Without a model you get the order of the checks |
+| `explain . open-port` | What does this one problem mean? A general language model on port 8081 says what it is, what can happen, and what to look at after the change. Code next to a secret is not sent to it |
+| `accept . compose.yml/open-port --reason "..." --until 2027-06-30` | How do I keep something on purpose? The reason and the end date are written into `forebill.hcl`. After that day the problem counts again |
 | `log` | What did Forebill change in this folder? |
 | `estimate`, `top` | What does it cost, and what costs most? Group with `--by module`, `service`, `region`, `file` or `tag:Team` |
 | `diff` | What does this change do to the bill? Two folders, a plan, or `--since <commit>` |
 | `history` | Which commit made it more expensive? |
-| `dashboard` | One web page for all projects under a folder |
+| `dashboard` | One web page for all projects under a folder: open problems by area, what to solve first, accepted risks with their reason and end date, and the cost |
 | `fix --apply` | Cheaper settings, written into the code |
 | `fit --budget 1000` | Which are the least risky changes that reach this amount? |
 | `commit` | Which one-year commitments make sense? Only machines that run at the lowest point count |
@@ -70,6 +72,8 @@ Exit codes: 0 fine, 1 the input could not be read, 2 a rule blocks the change.
 | CDK | `cdk synth`, then the `cdk.out` folder |
 | ARM, Bicep | The template. For Bicep run `bicep build` first |
 | Pulumi | `pulumi preview --json > preview.json` |
+| nginx | `nginx.conf`, `default.conf`, and files in `conf.d`, `sites-enabled` or an `nginx` folder. Checks only |
+| Database migrations | `.sql` files in a `migrations`, `migrate`, `flyway` or `changelog` folder, `V1__name.sql` and `.up.sql`. `review` reads the newest file, `review --since` all new ones |
 | Docker Compose | `compose.yml`, `docker-compose.yml` and files that add to them. Checks only, no price |
 | Kubernetes | Manifests. For Helm run `helm template` first. The cost is the share of a node, set in `forebill.hcl` |
 
@@ -143,6 +147,7 @@ Google Cloud prices come from [google-cloud-pricing-cost-calculator](https://git
 
 ## Limits
 
+- The changes for nginx were checked by reading the file again, not by running nginx. Run `nginx -t` before you use them. The SQL checks read the text and do not know how large a table is.
 - 141 resource types have prices: 92 AWS, 35 Azure, 11 Google Cloud, 3 Kubernetes. Infracost has more than 1,100. The others are listed as not priced.
 - Google Cloud is basic: machines, disks, GKE nodes, addresses, NAT, VPN and buckets. Cloud SQL and Cloud Run have no price yet.
 - Machines are priced on demand. No free tier, taxes or credits. Volume tiers are counted per resource, while providers count them per account.

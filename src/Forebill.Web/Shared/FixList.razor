@@ -11,9 +11,30 @@
                 @if (f.Edits.Count > 0)
                 {
                     <div class="diff">@foreach (var e in f.Edits.OrderBy(e => e.Start)) { <div>@if (e.Old != "") { <del>@e.Old</del> } @if (e.New.Trim().Contains((char)10)) { <details><summary>Add @e.New.Trim().Split((char)10).Length lines</summary><pre>@e.New.Trim()</pre></details> } else { <ins>@e.New.Trim()</ins> } <small class="place">@e.File:@e.Line</small></div> }</div>
-                    <button type="button" class="btn" @onclick="() => OnApply.InvokeAsync(f)">Apply to the code</button>
                 }
                 else { <p class="manual">@f.Manual</p> }
+                <div class="acts">
+                    @if (f.Edits.Count > 0) { <button type="button" class="btn" @onclick="() => OnApply.InvokeAsync(f)">Apply to the code</button> }
+                    @if (OnAccept.HasDelegate && _accept != f.Id) { <button type="button" class="btn quiet" @onclick="() => { _accept = f.Id; _reason = _bad = null; }">Keep it on purpose</button> }
+                    @if (OnExplain is not null) { <button type="button" class="btn quiet" disabled="@_busy" @onclick="() => Tell(f)">@(_busy && _asked == f.Id ? "Thinking" : "Explain it")</button> }
+                </div>
+                @if (_accept == f.Id)
+                {
+                    <form class="ask" @onsubmit="() => Keep(f)">
+                        <label for="reason">Why is this fine here?</label>
+                        <div><input id="reason" @bind="_reason" @bind:event="oninput" maxlength="300" autocomplete="off" placeholder="Only used on one laptop" /></div>
+                        <label for="until">Look at it again on</label>
+                        <div><input id="until" type="date" @bind="_until" /><button class="btn">Keep it</button><button type="button" class="btn quiet" @onclick="() => _accept = null">Cancel</button></div>
+                        @if (_bad is not null) { <p class="msg bad" role="alert">@_bad</p> }
+                    </form>
+                }
+                @if (_said is { } told && _asked == f.Id)
+                {
+                    <div role="status">
+                        @if (told.ByModel) { <p><b>What it is.</b> @told.What</p><p><b>What can happen.</b> @told.Harm</p><p><b>After the change.</b> @told.After</p><p class="fine">A language model on this computer wrote this. The check found the problem.</p> }
+                        else { <p class="fine">No language model gave a usable answer, so the text of the check above is all there is.</p> }
+                    </div>
+                }
             </div>
         </li>
     }
@@ -21,5 +42,20 @@
 @code {
     [Parameter, EditorRequired] public IEnumerable<Fix> Items { get; set; } = [];
     [Parameter] public EventCallback<Fix> OnApply { get; set; }
+    [Parameter] public EventCallback<(Fix Fix, string Reason, DateOnly? Until)> OnAccept { get; set; }
+    [Parameter] public Func<Fix, Task<Explain>>? OnExplain { get; set; }
+    string? _accept, _asked, _reason, _bad; DateOnly? _until = DateOnly.FromDateTime(DateTime.Today).AddMonths(6); bool _busy; Explain? _said;
+
+    async Task Keep(Fix f)
+    {
+        if ((_reason ?? "").Trim().Length < 5) { _bad = "Write a reason, so that others understand it later."; return; }
+        if (_until <= DateOnly.FromDateTime(DateTime.Today)) { _bad = "Choose a day that is still to come, or leave it empty."; return; }
+        _accept = null; await OnAccept.InvokeAsync((f, _reason!, _until));
+    }
+    async Task Tell(Fix f)
+    {
+        _busy = true; _asked = f.Id; _said = null; StateHasChanged();
+        try { _said = await OnExplain!(f); } finally { _busy = false; }
+    }
     static string RiskName(Risk r) => r switch { Risk.Safe => "no downtime", Risk.Check => "check first", _ => "your decision" };
 }

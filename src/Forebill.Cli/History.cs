@@ -28,7 +28,7 @@ static class History
         string root = Git(folder, "rev-parse", "--show-toplevel").Trim(), here = Git(folder, "rev-parse", "--show-prefix").Trim();
         if (commit.StartsWith('-')) throw new UserError($"{commit} is not a commit");
         var files = new Dictionary<string, string>();
-        var names = Git(root, "ls-tree", "-r", "--name-only", "-z", commit).Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(n => Source.Wants(n.Split('/')[^1]) && !n.EndsWith("forebill.hcl")).ToList();
+        var names = Git(root, "ls-tree", "-r", "--name-only", "-z", commit).Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(n => Source.Wants(n) && !n.EndsWith("forebill.hcl")).ToList();
         void Take(string prefix) { foreach (var n in names.Where(n => n.StartsWith(prefix))) { string rel = Path.GetRelativePath("/x/" + here, "/x/" + n).Replace('\\', '/'); if (!files.ContainsKey(rel)) files[rel] = Git(root, "show", $"{commit}:{n}"); } }
         Take(here);
         for (bool more = true; more;)

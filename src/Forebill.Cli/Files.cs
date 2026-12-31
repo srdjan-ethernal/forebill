@@ -62,12 +62,13 @@ static class Files
             if (info.LinkTarget is not null || info.Length > 30_000_000) return;
             // Folders with generated documentation can hold thousands of pages. They must not stop the reading of the code.
             if (Estimation.Fixes.IsPage(name) && (info.Length > 1_000_000 || info.Name.StartsWith("forebill-") || pages++ >= 200)) return;
+            if (Estimation.Fixes.IsText(name) && info.Length > 2_000_000) return;
             if (files.Count >= MaxFiles || (size += info.Length) > MaxBytes) throw new UserError("the folder has too many files. Give a smaller folder");
             files[name] = File.ReadAllText(full);
         }
         void Walk(string dir, string prefix, bool deep)
         {
-            foreach (var f in Directory.EnumerateFiles(dir)) if (Source.Wants(Path.GetFileName(f)) && Path.GetFileName(f) != "forebill.hcl") Add(f, prefix + Path.GetFileName(f));
+            foreach (var f in Directory.EnumerateFiles(dir)) if (Source.Wants(prefix + Path.GetFileName(f)) && Path.GetFileName(f) != "forebill.hcl") Add(f, prefix + Path.GetFileName(f));
             if (!deep) return;
             foreach (var d in new DirectoryInfo(dir).EnumerateDirectories())
                 if (!d.Name.StartsWith('.') && d.LinkTarget is null && d.Name is not ("node_modules" or "bin" or "obj")) Walk(d.FullName, prefix + d.Name + "/", true);

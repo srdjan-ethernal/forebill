@@ -143,6 +143,13 @@ public sealed class Workbench
         Run();
     }
 
+    /// <summary>Keeps a problem on purpose. The reason is written into forebill.hcl of the open project.</summary>
+    public void Accept(Fix f, string reason, DateOnly? until)
+    {
+        string path = Root == "" ? Config.FileName : Root + "/" + Config.FileName, next = Policy.Accept(Files.GetValueOrDefault(path) ?? "", f, reason, until);
+        _undo.Push((new(Files), Current)); Files[path] = next; Log.Insert(0, new(DateTime.Now, "Accepted", f.Address, f.Title, path, 0)); Run();
+    }
+
     /// <summary>forebill.hcl with the typed usage added, ready to commit.</summary>
     public string ConfigText()
     {

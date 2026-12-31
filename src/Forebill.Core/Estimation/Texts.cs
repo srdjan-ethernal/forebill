@@ -11,17 +11,22 @@ public static partial class Fixes
     public static bool IsPage(string path) => path.EndsWith(".html", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".htm", StringComparison.OrdinalIgnoreCase);
     public static bool IsDockerfile(string path) => path.Split('/')[^1] is var n && (n == "Dockerfile" || n == "Containerfile" || n.StartsWith("Dockerfile.") || n.EndsWith(".Dockerfile"));
 
-    static List<Fix> Texts(IReadOnlyDictionary<string, string> files, Func<string, bool> allowed)
+    static bool Skipped(string path) => path.StartsWith("..") || path.StartsWith(".terraform/") || path.StartsWith(".forebill/");
+
+    static List<Fix> Texts(IReadOnlyDictionary<string, string> files, Func<string, string, bool> allowed, bool whole)
     {
         var list = new List<Fix>();
+        void Tell(string path, string check, string title, string why, Risk risk, List<Edit> edits, string? manual) { if (allowed(check, path)) list.Add(new($"{path}/{check}", path, title, why, risk, default, edits, manual, []) { Area = Improvements[check].Area }); }
         foreach (var (path, text) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
         {
-            if (path.StartsWith("..") || path.StartsWith(".terraform/") || path.StartsWith(".forebill/")) continue;
-            void Put(string check, string title, string why, Risk risk, List<Edit> edits, string? manual) { if (allowed(check)) list.Add(new($"{path}/{check}", path, title, why, risk, default, edits, manual, []) { Area = Improvements[check].Area }); }
+            if (Skipped(path)) continue;
+            void Put(string check, string title, string why, Risk risk, List<Edit> edits, string? manual) => Tell(path, check, title, why, risk, edits, manual);
             Edit At(int start, int end, string to) => new(path, text[..start].Count(c => c == '\n') + 1, start, end, text[start..end], to);
             try { if (IsPage(path)) Page(text, Put, At); else if (IsPipeline(path)) { if (IsGitHub(path)) Pipeline(text, Put, At); Flow(path, text, Put); } else if (IsCompose(path)) Compose(path, text, Put); else if (IsDockerfile(path)) Image(text, Put); }
             catch (RegexMatchTimeoutException) { }
         }
+        try { Nginx(files, Tell); } catch (RegexMatchTimeoutException) { }
+        Migrations(files, whole, Tell);
         return list;
     }
 

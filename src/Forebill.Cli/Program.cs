@@ -21,6 +21,10 @@ const string Help = """
                                       only what a change adds or solves. --strict
                                       ends with code 2 when it adds a problem
       brief <path>                    the three things to do first, in plain words
+      explain <path> <check>          one problem in plain words, from a language model
+      accept <folder> <address>/<check> --reason "..." [--until <date>]
+                                      keep a problem on purpose. The reason is
+                                      written into forebill.hcl
       log <folder>                    every change that Forebill wrote, and when
 
     Cost
@@ -30,7 +34,8 @@ const string Help = """
       diff <folder> --since <commit>  compare with an older version in git
       top <path>                      the most expensive resources
       history <folder>                the cost of every commit that changed the folder
-      dashboard <root>                one web page for all projects under a folder
+      dashboard <root>                one web page for all projects: cost, open
+                                      problems by area and accepted risks
 
     Pay less
       fix <folder> [--apply]          cheaper settings, written into the code
@@ -79,7 +84,7 @@ const string Help = """
       --untrusted         ignore forebill.hcl in the folder, for code from strangers
 
     Prices ship with the program. Only "prices update", "modules fetch", "comment"
-    and "notify" use the network. "ask" and "brief" use servers on this computer:
+    and "notify" use the network. "ask", "brief" and "explain" use servers on this computer:
     FOREBILL_MODEL for money (default http://127.0.0.1:8080) and
     FOREBILL_GENERAL_MODEL for the other areas (default http://127.0.0.1:8081).
     """;
@@ -123,7 +128,7 @@ static async Task<int> Execute(string[] args)
     }
     if (paths.Count == 0) throw new UserError($"{command} needs a folder or a file. Try --help");
 
-    var s = Session.Open(paths[^1], o);
+    var s = Session.Open(command is "explain" or "accept" ? paths[0] : paths[^1], o);
     Report.Use(s.Config);
     switch (command)
     {
@@ -137,7 +142,7 @@ static async Task<int> Execute(string[] args)
                 var before = from?.Project ?? s.Project.Before ?? throw new UserError("diff needs two folders, one plan file, or --since <commit>");
                 if (before.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } broken) throw new UserError($"the old version could not be read: {broken.Message}");
                 var old = Estimator.Run(before, s.Config); diff = Comparison.Of(old, s.Estimate);
-                if (command == "comment" && from?.Files is not null && s.Files is not null) drift = Drift.Of(Fixes.Improve(old, s.Config, from.Files), Fixes.Improve(s.Estimate, s.Config, s.Files));
+                if (command == "comment" && from?.Files is not null && s.Files is not null) { s.Config.WholeHistory = true; drift = Drift.Of(Fixes.Improve(old, s.Config, from.Files), Fixes.Improve(s.Estimate, s.Config, s.Files)); }
             }
             var fixes = Fixes.Find(s.Estimate, s.Config, s.Files); var rules = Policy.Check(s.Estimate, s.Config, diff, fixes, s.Files);
             if (command == "comment") { await Post.Comment(o.Platform, o.Repo, o.Pr, o.Tag, Report.Markdown(s.Estimate, fixes, rules, diff, drift)); Console.WriteLine("The comment is written."); }
@@ -161,6 +166,20 @@ static async Task<int> Execute(string[] args)
         {
             if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
             var found = Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files)).ToList(); return Output(Brief.Text(await Brief.Make(found), found.Count), o);
+        }
+        case "explain":
+        {
+            if (paths.Count < 2) throw new UserError("explain needs a folder and a check, such as: forebill explain . open-port");
+            var hit = Named(s, paths[^1]); var e = await Explain.Make(hit[0], Explain.Code(hit[0], s.Estimate, s.Files));
+            return Output(Explain.Text(hit[0], e) + (hit.Count > 1 ? $"\n{hit.Count - 1} more like this. Name one with <address>/<check>, such as {hit[1].Address}/{hit[1].Check}\n" : ""), o);
+        }
+        case "accept":
+        {
+            if (paths.Count < 2 || s.Files is null) throw new UserError("accept needs a folder and the problem, such as: forebill accept . docker-compose.yml/open-port --reason \"Only on my laptop\"");
+            var hit = Named(s, paths[^1]); if (hit.Count > 1) throw new UserError($"{hit.Count} problems fit. Name one of them: {string.Join(", ", hit.Take(6).Select(f => $"{f.Address}/{f.Check}"))}");
+            if (o.Until < s.Config.Today) throw new UserError("--until must be a day that is still to come");
+            string file = o.Config ?? Path.Combine(s.Path, Config.FileName), next = Policy.Accept(File.Exists(file) ? File.ReadAllText(file) : "", hit[0], o.Reason ?? throw new UserError("accept needs --reason \"...\""), o.Until); Config.Parse(next, file);
+            File.WriteAllText(file, next); Console.WriteLine($"Accepted: {hit[0].Address}, {hit[0].Title}{(o.Until is { } end ? $", until {end:yyyy-MM-dd}" : ", without an end date. --until <date> brings it back later")}. Written into {file}"); return 0;
         }
         case "fit":
         {
@@ -238,6 +257,13 @@ static async Task<int> Execute(string[] args)
     }
 }
 
+static List<Fix> Named(Session s, string name)
+{
+    if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
+    var found = Brief.Rank(Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files))).Where(f => name == f.Check || name == $"{f.Address}/{f.Check}" || name == f.Id).ToList();
+    return found.Count > 0 ? found : throw new UserError($"{name} was not found in this project. See the problems with: forebill review {s.Path} --format json");
+}
+
 static int Several(List<string> paths, Options o)
 {
     var rows = new List<string[]>(); decimal total = 0; int code = 0;
@@ -290,6 +316,7 @@ static int Review(Session s, Options o)
 {
     if (!Fixes.TryArea(o.Area, out var area)) throw new UserError($"--area must be all, {string.Join(", ", Enum.GetNames<Area>().Select(n => n.ToLowerInvariant()))}");
     if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } broken) throw new UserError(broken.Message);
+    s.Config.WholeHistory = o.Since is not null;
     var all = Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files)).Where(f => area is null || f.Area == area).ToList();
     if (o.Strict && o.Since is null) throw new UserError("--strict needs --since <commit>");
     if (o.Since is { } since)

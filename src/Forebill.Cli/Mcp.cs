@@ -84,7 +84,7 @@ static class Mcp
     static string Savings(Session s) => Fixes.Find(s.Estimate, s.Config, s.Files) is { Count: > 0 } f ? string.Join("\n", f.Select(One)) : "Nothing cheaper was found.";
     static string Review(Session s, string name, string? since)
     {
-        if (!Fixes.TryArea(name, out var area)) throw new UserError($"there is no area {name}"); Report.Use(s.Config);
+        if (!Fixes.TryArea(name, out var area)) throw new UserError($"there is no area {name}"); Report.Use(s.Config); s.Config.WholeHistory = since is not null;
         var all = Fixes.Improve(s.Estimate, s.Config, s.Files).Concat(Fixes.Find(s.Estimate, s.Config, s.Files)).Where(f => area is null || f.Area == area).ToList();
         string text = "";
         if (since is not null)

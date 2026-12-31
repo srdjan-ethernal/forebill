@@ -66,7 +66,7 @@
                 </div>
             </div>
             @if (shown.Count == 0) { <p>Nothing is open here.</p> }
-            <FixList Items="shown" OnApply="f => W.Apply([f])" />
+            <FixList Items="shown" OnApply="f => W.Apply([f])" OnAccept="Keep" OnExplain="Local ? Tell : null" />
         </div>
     </div>
 </section>
@@ -92,6 +92,9 @@
     }
     async Task SaveLog() => await JS.InvokeVoidAsync("forebill.save", "forebill-log.csv", "time,area,resource,change,place,dollars a month\n" + string.Concat(W.Log.AsEnumerable().Reverse().Select(l => string.Join(",", new[] { l.Time.ToString("yyyy-MM-dd HH:mm:ss"), l.Area, l.Address, l.Title, l.Where, l.Cost.ToString("0.00") }.Select(x => "\"" + x.Replace("\"", "\"\"") + "\"")) + "\n")));
     async Task SaveFiles() { foreach (var name in W.Changed) await JS.InvokeVoidAsync("forebill.save", name.Split('/')[^1], W.Files[name]); }
+
+    void Keep((Fix Fix, string Reason, DateOnly? Until) x) { _error = null; try { W.Accept(x.Fix, x.Reason, x.Until); } catch (ArgumentException e) { _error = e.Message; } }
+    Task<Explain> Tell(Fix f) => Explain.Make(f, W.Result is null ? "" : Explain.Code(f, W.Result, W.View));
 
     async Task First()
     {
