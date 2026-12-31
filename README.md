@@ -2,7 +2,7 @@
 
 AI that improves your DevOps. Forebill reads infrastructure code, pipelines, Dockerfiles and web pages, finds what is slow, fragile, unsafe or too expensive, and writes the change into the code. You see the effect on the bill before you apply it.
 
-Prices cover AWS, Azure, Google Cloud and Kubernetes. The checks for speed, network, reliability, logs and security go deepest for AWS in Terraform. Azure covers databases, web apps, storage, Redis, key vaults, clusters and open ports. Google Cloud covers Cloud SQL, storage, networks, load balancers, machine groups and open ports. Kubernetes has a few.
+Prices cover AWS, Azure, Google Cloud and Kubernetes. The checks for speed, network, reliability, logs and security go deepest for AWS in Terraform. Azure covers databases, web apps, storage, Redis, key vaults, clusters and open ports. Google Cloud covers Cloud SQL, storage, networks, load balancers, machine groups and open ports. Kubernetes covers rights, secrets, images, memory, copies, maintenance and open services.
 
 Try it in the browser: https://srdjan-ethernal.github.io/forebill/ (with a one-minute film)
 

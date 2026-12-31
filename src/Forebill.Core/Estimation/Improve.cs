@@ -22,6 +22,8 @@ public static partial class Fixes
         ["function-logs"] = (Area.Logs, 2, "Functions without a log group in the code"), ["database-logs"] = (Area.Logs, 2, "Databases whose logs stay inside the database"), ["network-logs"] = (Area.Logs, 3, "Networks without flow logs"), ["access-logs"] = (Area.Logs, 3, "Load balancers without access logs"), ["cluster-logs"] = (Area.Logs, 2, "Kubernetes control planes without logs"),
         ["alarm"] = (Area.Logs, 1, "Databases, balancers and functions that fail without an alarm"), ["dashboard"] = (Area.Logs, 1, "Projects without a dashboard"),
         ["open-port"] = (Area.Security, 1, "Admin and database ports that are open to the internet"), ["public-files"] = (Area.Security, 1, "Storage accounts where a container can be made public"), ["old-tls"] = (Area.Security, 1, "Services that still accept TLS 1.0"), ["password-login"] = (Area.Security, 2, "Machines that accept a password"), ["public-database"] = (Area.Security, 1, "Databases with a public address"), ["machine-keys"] = (Area.Security, 2, "Machines that allow the old metadata service"), ["encryption"] = (Area.Security, 2, "Disks and databases that are not encrypted"), ["plain-http"] = (Area.Security, 1, "Load balancers that serve plain HTTP"),
+        ["pod-root"] = (Area.Security, 2, "Pods that may run as root"), ["pod-rights"] = (Area.Security, 2, "Pods whose programs may gain rights"), ["pod-privileged"] = (Area.Security, 1, "Pods with all rights of the machine"), ["secret-in-code"] = (Area.Security, 1, "Passwords and keys inside Kubernetes manifests"), ["cluster-rights"] = (Area.Security, 1, "Programs that may do everything in a cluster"),
+        ["pod-disruption"] = (Area.Reliability, 2, "Deployments that maintenance can stop completely"), ["memory-limit"] = (Area.Reliability, 2, "Containers that can take all memory of a machine"), ["job-overlap"] = (Area.Reliability, 2, "Scheduled jobs that can run twice at the same time"), ["pod-image"] = (Area.Delivery, 1, "Pods with an image without a version"),
         ["job-timeout"] = (Area.Delivery, 2, "Pipeline jobs that can hang for six hours"), ["job-cache"] = (Area.Delivery, 2, "Pipelines that download every package again"), ["image-tag"] = (Area.Delivery, 1, "Images built on a moving version"), ["image-layers"] = (Area.Delivery, 2, "Images that install every package again"), ["image-user"] = (Area.Delivery, 2, "Containers that run as root"),
     };
 
@@ -473,14 +475,25 @@ public static partial class Fixes
                     }
                     break;
                 case "k8s_workload":
-                    if (T("kind") == "Deployment" && r.Get("max_replicas") is null) Put("pod-scaling", "Grow with the traffic", "The number of copies is fixed, so a busy hour makes every request slower.", Risk.Check, default, [], "Add a HorizontalPodAutoscaler");
-                    if (T("kind") == "Deployment" && production && Evaluator.Num(r.Get("min_replicas") ?? r.Get("replicas")) == 1) Put("single-copy", "Run two copies", "Each restart and each node update stops the service for a while.", Risk.Check, default, [], "Set replicas to 2 or more");
+                    if (files is null && T("kind") == "Deployment" && r.Get("max_replicas") is null) Put("pod-scaling", "Grow with the traffic", "The number of copies is fixed, so a busy hour makes every request slower.", Risk.Check, default, [], "Add a HorizontalPodAutoscaler");
+                    if (files is null && T("kind") == "Deployment" && production && Evaluator.Num(r.Get("min_replicas") ?? r.Get("replicas")) == 1) Put("single-copy", "Run two copies", "Each restart and each node update stops the service for a while.", Risk.Check, default, [], "Set replicas to 2 or more");
                     if (T("kind") is "Deployment" or "StatefulSet" && r.Get("missing_probe") is true) Put("health-check", "Say when a container is ready", "Kubernetes sends traffic as soon as the process starts, so users see errors during each release.", Risk.Check, default, [], "Add a readinessProbe to each container that answers requests");
                     break;
             }
         }
-        if (files is not null) { Dashboard(); foreach (var f in Texts(files, x => Allowed(x, null))) result.Add(f); }
+        if (files is not null) { Dashboard(); foreach (var f in Texts(files, x => Allowed(x, null))) result.Add(f); Clusters(); }
         return [.. result.OrderBy(f => Improvements[f.Check].Weight).ThenBy(f => f.Edits.Count == 0).ThenBy(f => f.Risk).ThenBy(f => f.Area)];
+
+        void Clusters()
+        {
+            var manifests = Manifests(files!); Resource? Find(Manifest m) => res.FirstOrDefault(r => r.Address == m.Address);
+            Review(manifests, Find, r => r is null || config.IsProduction(r), (m, check, title, why, risk, edits, manual, changes) =>
+            {
+                if (!Allowed(check, Find(m) ?? new Resource { Address = m.Address, Type = "k8s_other", Region = "", Values = [] })) return;
+                bool write = edits.Count > 0 && edits.All(e => e is not null); var known = Find(m) is null ? null : changes;
+                result.Add(new($"{m.Address}/{check}", m.Address, title, why, risk, known is null ? default : Saving(project, known, costs, config), write ? [.. edits.OfType<Edit>()] : [], write ? null : manual, known ?? []) { Area = Improvements[check].Area, Metered = Metered.Contains(check) });
+            });
+        }
 
         // One dashboard for the parts that show how the project is doing.
         void Dashboard()
