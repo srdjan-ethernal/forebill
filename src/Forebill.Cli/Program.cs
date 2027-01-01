@@ -26,6 +26,11 @@ const string Help = """
       steps <path>                    all improvements in steps, one pull request each
       tell <folder> --since <commit>  what a change does, in plain words, ready for a
                                       pull request
+      release <folder> --since <commit>
+                                      how to release a change: what to do before, in
+                                      which order, what to watch, and the way back
+      age <folder>                    since when each problem is there, and which
+                                      commit brought it
       progress <folder>               open problems in each of the last commits
       explain <path> <check>          one problem in plain words, from a language model
       accept <folder> <address>/<check> --reason "..." [--until <date>]
@@ -90,8 +95,8 @@ const string Help = """
       --untrusted         ignore forebill.hcl in the folder, for code from strangers
 
     Prices ship with the program. Only "prices update", "modules fetch", "comment"
-    and "notify" use the network. "ask", "brief", "explain", "ready", "steps",
-    "tell" and "comment" use servers on this computer, if they run:
+    and "notify" use the network. "ask", "brief", "explain", "ready", "release",
+    "steps", "tell" and "comment" use servers on this computer, if they run:
     FOREBILL_MODEL for money (default http://127.0.0.1:8080) and
     FOREBILL_GENERAL_MODEL for the other areas (default http://127.0.0.1:8081).
     """;
@@ -187,6 +192,15 @@ static async Task<int> Execute(string[] args)
         case "tell":
         {
             return Output((await History.Since(s, o.Since ?? throw new UserError("tell needs a folder in git and --since <commit>")).InWords()).Text(), o);
+        }
+        case "release":
+            return Output((await History.Release(s, o.Since ?? throw new UserError("release needs a folder in git and --since <commit>, the version that runs now")).InWords()).Text(), o);
+        case "age":
+        {
+            var (list, read) = History.Ages(s.Path, o.Count ?? 50, s.Region, s.Config); if (list.Count == 0) return Output("No problem is open in the last commit.\n", o);
+            string text = Table(["since", "commit", "days", "serious", "problem", "where", "came with"], list.Select(a => new[] { a.Came?.Date ?? "older", a.Came?.Commit ?? "", a.Came is { } c ? $"{Math.Max(0, s.Config.Today.DayNumber - DateOnly.ParseExact(c.Date, "yyyy-MM-dd").DayNumber)}" : "", Fixes.Serious(a.Fix) ? "yes" : "", Cut(a.Fix.Title, 48), Cut(a.Fix.Address, 44), a.Came is { } q ? Cut(q.Subject, 40) : "" }));
+            static string Cut(string t, int most) => t.Length > most ? t[..(most - 3)] + "..." : t;
+            return Output(text + $"\n{(read == 1 ? "1 commit was" : $"{read} commits were")} read. --count reads more. Changes that are not committed are not in this list.\n", o);
         }
         case "progress":
         {

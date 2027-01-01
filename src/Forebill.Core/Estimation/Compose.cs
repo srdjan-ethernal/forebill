@@ -11,7 +11,7 @@ public static partial class Fixes
     static readonly Regex ComposeName = new(@"^(docker-)?compose([.-][^/]*)?\.ya?ml$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
     public static bool IsCompose(string path) => ComposeName.IsMatch(path.Split('/')[^1]);
     /// <summary>Files that are checked as text. They have no price of their own.</summary>
-    public static bool IsText(string path) => IsPage(path) || IsDockerfile(path) || IsPipeline(path) || IsCompose(path) || IsNginx(path) || IsMigration(path) || IsSettings(path) || IsPackages(path) || IsSpring(path) || IsUpdater(path);
+    public static bool IsText(string path) => IsPage(path) || IsDockerfile(path) || IsPipeline(path) || IsCompose(path) || IsNginx(path) || IsMigration(path) || IsSettings(path) || IsPackages(path) || IsSpring(path) || IsDjango(path) || IsUpdater(path);
 
     static readonly Dictionary<int, string> DataPorts = new() { [5432] = "PostgreSQL", [3306] = "MySQL", [1433] = "SQL Server", [27017] = "MongoDB", [6379] = "Redis", [9200] = "Elasticsearch", [11211] = "Memcached", [5672] = "RabbitMQ", [15672] = "the RabbitMQ console", [2375] = "Docker" };
 
@@ -25,7 +25,7 @@ public static partial class Fixes
         if (moving.Count > 0) put("image-tag", "Name the version of the images", $"{List(moving)} can be a different program after the next pull, and there is nothing to go back to.", Risk.Check, [], "Write a version after the name, such as redis:8.2");
 
         var secrets = Hidden(services.SelectMany(s => Node(s.Body, "environment") is YamlSequenceNode q ? q.Children.OfType<YamlScalarNode>().Select(v => (v.Value ?? "").Split('=', 2)).Where(p => p.Length == 2).Select(p => (p[0], p[1])) : Entries(Node(s.Body, "environment")).Select(e => (e.Key, (e.Value as YamlScalarNode)?.Value ?? ""))));
-        if (secrets.Count > 0 || RealKey.IsMatch(text)) put("secret-in-code", "Take the secret out of the code", (secrets.Count > 0 ? $"{List(secrets)} stands in the file as readable text" : "The file contains a text with the shape of a real key") + ", also in the history of the project.", Risk.Check, [], "Keep it in an .env file that is not in git, or under secrets, and replace the old value");
+        if (secrets.Count > 0 || RealKey.IsMatch(text)) put("secret-in-code", "Take the secret out of the code", (secrets.Count > 0 ? $"{List(secrets)} {(secrets.Distinct().Count() > 1 ? "stand" : "stands")} in the file as readable text" : "The file contains a text with the shape of a real key") + ", also in the history of the project.", Risk.Check, [], "Keep it in an .env file that is not in git, or under secrets, and replace the old value");
 
         var free = services.Where(s => Str(s.Body, "privileged") == "true").Select(s => s.Key).ToList(); var socket = services.Where(s => Items(s.Body, "volumes").Any(v => (v is YamlScalarNode x ? x.Value ?? "" : Str(v, "source")).Split(':')[0].EndsWith("/docker.sock"))).Select(s => s.Key).ToList();
         if (free.Count + socket.Count > 0) put("pod-privileged", "Take the rights of the whole machine away", $"{List(free.Concat(socket))} {(free.Concat(socket).Distinct().Count() == 1 ? "controls" : "control")} the machine{(free.Count == 0 ? " through the Docker socket" : "")}. A break-in to the container is a break-in to everything next to it.", Risk.Decide, [], free.Count > 0 ? "Remove privileged, and give only the rights that are needed with cap_add" : "Remove the socket, or put a proxy in front of it that only allows reading");

@@ -45,7 +45,7 @@ public static partial class Fixes
         bool own = Desk(Regex.Match(Name(path), @"^application-([\w-]+)\.").Groups[1].Value) || ("/" + path).Contains("/src/test/"); var parts = Spring(path, text);
         var all = own ? [] : parts.Where(p => !p.Any(s => s.Key is "spring.config.activate.on-profile" or "spring.profiles" && Desk(s.Value))).SelectMany(p => p).ToList();
         var secrets = Hidden(all.Select(s => (s.Key.Replace('-', '_'), s.Value)));
-        if (secrets.Count > 0 || RealKey.IsMatch(text)) put("secret-in-code", "Take the secret out of the code", (secrets.Count > 0 ? $"{List(secrets.Select(s => s.Replace('_', '-')))} stands in the file as readable text" : "The file contains a text with the shape of a real key") + ", also in the history of the project.", Risk.Check, [], "Read it from the environment, such as ${DB_PASSWORD}, and replace the old value");
+        if (secrets.Count > 0 || RealKey.IsMatch(text)) put("secret-in-code", "Take the secret out of the code", (secrets.Count > 0 ? $"{List(secrets.Select(s => s.Replace('_', '-')))} {(secrets.Distinct().Count() > 1 ? "stand" : "stands")} in the file as readable text" : "The file contains a text with the shape of a real key") + ", also in the history of the project.", Risk.Check, [], "Read it from the environment, such as ${DB_PASSWORD}, and replace the old value");
         List<Edit> Turn(IEnumerable<SpringValue> which, string to) => [.. which.Select(s => at(s.Start, s.End, to))];
 
         var loud = all.Where(s => s.Key == "logging.level.root" && Regex.IsMatch(s.Value, "^(debug|trace)$", Ro, Limit)).ToList(); var sql = all.Where(s => s.Key == "spring.jpa.show-sql" && s.Value == "true").ToList();

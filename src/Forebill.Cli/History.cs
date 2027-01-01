@@ -42,12 +42,26 @@ static class History
         return list;
     }
 
-    /// <summary>What changed since a commit, with the facts for people who approve it.</summary>
-    public static Tell Since(Session s, string since)
+    /// <summary>Two versions side by side: the cost, the problems, and the files of both.</summary>
+    static (Comparison Diff, Drift Drift, List<Fix> Open, Dictionary<string, string> Old, Dictionary<string, string> Now) Both(Session s, string since)
     {
         if (s.Files is null) throw new UserError("this needs a folder in git");
         var from = Load(s.Path, since, s.Region); if (from.Project.Diagnostics.Concat(s.Project.Diagnostics).FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
-        var was = Estimator.Run(from.Project, s.Config); s.Config.WholeHistory = true; return Tell.Compare(Comparison.Of(was, s.Estimate), Drift.Of(Fixes.Improve(was, s.Config, from.Files), Fixes.Improve(s.Estimate, s.Config, s.Files)), from.Files!, s.Files);
+        var was = Estimator.Run(from.Project, s.Config); s.Config.WholeHistory = true; var open = Fixes.Improve(s.Estimate, s.Config, s.Files);
+        return (Comparison.Of(was, s.Estimate), Drift.Of(Fixes.Improve(was, s.Config, from.Files), open), open, from.Files!, s.Files);
+    }
+    /// <summary>What changed since a commit, with the facts for people who approve it.</summary>
+    public static Tell Since(Session s, string since) { var b = Both(s, since); return Tell.Compare(b.Diff, b.Drift, b.Old, b.Now); }
+    /// <summary>How to release what changed since a commit.</summary>
+    public static Release Release(Session s, string since) { var b = Both(s, since); return Estimation.Release.Plan(b.Diff, b.Drift, b.Open, b.Old, b.Now, Git(s.Path, "rev-parse", "--short", since + "^{commit}").Trim()); }
+
+    public sealed record Aged(Fix Fix, Quality? Came);
+    /// <summary>The open problems of the last version with the commit that brought each one, oldest first. Without a commit it is older than what was read.</summary>
+    public static (List<Aged> List, int Read) Ages(string folder, int count, string region, Config config)
+    {
+        var past = Problems(folder, count, region, config); if (past.Count == 0) throw new UserError("no version in git could be read");
+        var ids = past.Select(p => p.Open.Select(f => f.Id).ToHashSet()).ToList(); bool whole = past.Count < count;
+        return ([.. past[^1].Open.Select(f => { int i = past.Count - 1; while (i > 0 && ids[i - 1].Contains(f.Id)) i--; return (At: i, Aged: new Aged(f, i == 0 && !whole ? null : past[i])); }).OrderBy(x => x.At).ThenBy(x => Fixes.Serious(x.Aged.Fix) ? 0 : 1).Select(x => x.Aged)], past.Count);
     }
 
     /// <summary>The files of a folder as they were in a commit, with the modules above it.</summary>

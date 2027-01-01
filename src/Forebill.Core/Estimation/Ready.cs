@@ -25,7 +25,7 @@ public sealed record Ready(IReadOnlyList<Question> Questions, string Say, bool B
     // What must be there before the silence of the checks means anything. A Dockerfile alone, for example, says nothing about a crowd of visitors.
     static readonly (string Text, string Resource, Func<string, bool> File, string[] Checks)[] All =
     [
-        ("Is it closed to strangers?", "security_group|firewall|_lb|gateway|k8s_|storage|s3_bucket|db_|sql", f => Fixes.IsCompose(f) || Fixes.IsNginx(f), ["open-port", "public-database", "public-files", "password-login", "open-proxy", "path-escape", "folder-listing", "cluster-rights", "pod-privileged", "open-management", "error-details", "pipeline-input"]),
+        ("Is it closed to strangers?", "security_group|firewall|_lb|gateway|k8s_|storage|s3_bucket|db_|sql", f => Fixes.IsCompose(f) || Fixes.IsNginx(f), ["open-port", "public-database", "public-files", "password-login", "open-proxy", "path-escape", "folder-listing", "cluster-rights", "pod-privileged", "open-management", "error-details", "any-origin", "any-host", "pipeline-input"]),
         ("Are passwords and keys kept out of the code?", ".", f => true, ["secret-in-code", "image-context", "machine-keys"]),
         ("Is what customers send protected on the way?", "_lb|listener|gateway|cloudfront|cdn|frontdoor|ingress", f => Fixes.IsNginx(f), ["plain-http", "old-tls", "fast-tls", "unchecked-certificate", "redirect-text"]),
         ("Does the data come back after a mistake?", "db_|rds_|sql|dynamodb|cosmosdb|s3_bucket|storage_(account|bucket)|postgres|mysql|ebs_volume", f => Fixes.IsMigration(f) || Fixes.IsCompose(f), ["database-backup", "restore-point", "database-files", "database-lock", "vault-lock", "file-versions", "data-loss", "whole-table", "auto-schema"]),

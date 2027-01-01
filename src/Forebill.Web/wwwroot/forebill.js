@@ -4,7 +4,7 @@ window.forebill = {
         const input = document.getElementById(id), out = [];
         for (const f of input.files) {
             const path = f.webkitRelativePath ? f.webkitRelativePath.split('/').slice(1).join('/') : f.name;
-            const other = /\.html?$|(^|\/)appsettings(\.[\w-]+)?\.json$|(^|\/)package\.json$|(^|\/)application(-[\w-]+)?\.(properties|ya?ml)$|(^|\/)requirements[\w.-]*\.txt$|(^|\/)(Dockerfile|Containerfile)(\.[^/]*)?$|\.Dockerfile$|\.dockerignore$|\.github\/workflows\/[^/]+\.ya?ml$|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)azure-pipelines[^/]*\.ya?ml$|\.azure-pipelines\/.+\.ya?ml$|(^|\/)(docker-)?compose([.-][^/]*)?\.ya?ml$|\.sql$|nginx.*\.conf(\.template)?$|(^|\/)(default\.conf|conf\.d\/.*\.conf)(\.template)?$|\.nginx$|(^|\/)sites-(available|enabled)\/[^/]+$/i.test(path);
+            const other = /\.html?$|(^|\/)appsettings(\.[\w-]+)?\.json$|(^|\/)package\.json$|(^|\/)settings(\/[^/]+)?\.py$|(^|\/)application(-[\w-]+)?\.(properties|ya?ml)$|(^|\/)requirements[\w.-]*\.txt$|(^|\/)(Dockerfile|Containerfile)(\.[^/]*)?$|\.Dockerfile$|\.dockerignore$|\.github\/workflows\/[^/]+\.ya?ml$|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)azure-pipelines[^/]*\.ya?ml$|\.azure-pipelines\/.+\.ya?ml$|(^|\/)(docker-)?compose([.-][^/]*)?\.ya?ml$|\.sql$|nginx.*\.conf(\.template)?$|(^|\/)(default\.conf|conf\.d\/.*\.conf)(\.template)?$|\.nginx$|(^|\/)sites-(available|enabled)\/[^/]+$/i.test(path);
             if (/(^|\/)(node_modules|\.git)\//.test(path)) continue;
             // Only the presence of a lock file counts.
             if (/(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$|^(\.github\/)?(dependabot\.ya?ml|renovate\.json5?)$|^\.renovaterc(\.json)?$/.test(path)) { out.push({ path, text: '' }); continue; }

@@ -75,7 +75,7 @@ public class ReadyTests
     public void Finds_secrets_in_Terraform()
     {
         const string text = "variable \"db_password\" {\n  type    = string\n  default = \"Tr0ub4dor-3x\"\n}\nresource \"x\" \"a\" {\n  master_password = \"Tr0ub4dor-4y\"\n  api_token = var.token\n  client_secret = \"arn:aws:secretsmanager:x\"\n  user = \"shop-admin\"\n}\n";
-        var one = Find(Files(("main.tf", text))).Single(f => f.Check == "secret-in-code"); Assert.Contains("master_password, db_password stands", one.Why); Assert.DoesNotContain("Tr0ub4dor", one.Why); Assert.Equal("no extra cost", Report.Effect(one));
+        var one = Find(Files(("main.tf", text))).Single(f => f.Check == "secret-in-code"); Assert.Contains("master_password, db_password stand in", one.Why); Assert.DoesNotContain("Tr0ub4dor", one.Why); Assert.Equal("no extra cost", Report.Effect(one));
         Assert.DoesNotContain(Find(Files(("main.tf", text.Replace("Tr0ub4dor-3x", "").Replace("\"Tr0ub4dor-4y\"", "random_password.db.result")))), f => f.Check == "secret-in-code");
     }
 

@@ -32,7 +32,7 @@ public static partial class Fixes
             try
             {
                 var names = Hidden(Written.Matches(text).Concat(Variable.Matches(text)).Select(m => (m.Groups[1].Value.Replace('-', '_'), m.Groups[2].Value)).Where(s => !Regex.IsMatch(s.Value, @"^(arn:|projects/|https?:|[\w.-]+/)|\s", RegexOptions.None, Limit)));
-                if (names.Count > 0 || RealKey.IsMatch(text)) tell(path, "secret-in-code", "Take the secret out of the code", (names.Count > 0 ? $"{List(names)} stands in the file as readable text" : "The file contains a text with the shape of a real key") + ", also in the history of the project and in the state of Terraform.", Risk.Check, [], "Let the cloud make and keep the password, or read it from a secret store, and replace the old value");
+                if (names.Count > 0 || RealKey.IsMatch(text)) tell(path, "secret-in-code", "Take the secret out of the code", (names.Count > 0 ? $"{List(names)} {(names.Distinct().Count() > 1 ? "stand" : "stands")} in the file as readable text" : "The file contains a text with the shape of a real key") + ", also in the history of the project and in the state of Terraform.", Risk.Check, [], "Let the cloud make and keep the password, or read it from a secret store, and replace the old value");
             }
             catch (RegexMatchTimeoutException) { }
     }

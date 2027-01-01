@@ -22,7 +22,7 @@ public static partial class Fixes
             if (Skipped(path)) continue;
             void Put(string check, string title, string why, Risk risk, List<Edit> edits, string? manual) => Tell(path, check, title, why, risk, edits, manual);
             Edit At(int start, int end, string to) => new(path, text[..start].Count(c => c == '\n') + 1, start, end, text[start..end], to);
-            try { if (IsPage(path)) Page(text, Put, At); else if (IsPipeline(path)) { if (IsGitHub(path)) Pipeline(text, Put, At); Flow(path, text, Put); } else if (IsCompose(path)) Compose(path, text, Put); else if (IsDockerfile(path)) Image(path, text, files, Put, At); else if (IsSettings(path)) Settings(path, text, files, Put, At); else if (IsPackages(path)) Packages(path, text, files, Put); else if (IsSpring(path)) Spring(path, text, files, Put, At); }
+            try { if (IsPage(path)) Page(text, Put, At); else if (IsPipeline(path)) { if (IsGitHub(path)) Pipeline(text, Put, At); Flow(path, text, Put); } else if (IsCompose(path)) Compose(path, text, Put); else if (IsDockerfile(path)) Image(path, text, files, Put, At); else if (IsSettings(path)) Settings(path, text, files, Put, At); else if (IsPackages(path)) Packages(path, text, files, Put); else if (IsSpring(path)) Spring(path, text, files, Put, At); else if (IsDjango(path)) Django(path, text, files, Put, At); }
             catch (RegexMatchTimeoutException) { }
         }
         try { Nginx(files, Tell); } catch (RegexMatchTimeoutException) { }
