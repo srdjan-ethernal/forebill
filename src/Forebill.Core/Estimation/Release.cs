@@ -41,7 +41,7 @@ public sealed record Release(IReadOnlyList<string> Before, IReadOnlyList<string>
     /// <param name="open">Everything that is still to improve in the new version.</param>
     public static Release Plan(Comparison diff, Drift drift, IReadOnlyList<Fix> open, IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after, string since)
     {
-        static string Same(string? t) => (t ?? "").ReplaceLineEndings("\n"); var changed = after.Where(f => !f.Key.StartsWith("..") && (!before.TryGetValue(f.Key, out var was) || Same(was) != Same(f.Value))).Select(f => f.Key).Order(StringComparer.Ordinal).ToList(); var lost = before.Keys.Except(after.Keys).ToList();
+        static string Same(string? t) => (t ?? "").ReplaceLineEndings("\n"); var changed = after.Where(f => !f.Key.StartsWith("..") && Fixes.KeptInGit(f.Key) is null && (!before.TryGetValue(f.Key, out var was) || Same(was) != Same(f.Value))).Select(f => f.Key).Order(StringComparer.Ordinal).ToList(); var lost = before.Keys.Except(after.Keys).ToList();
         List<string> pre = [], order = [], watch = [], back = []; if (changed.Count + lost.Count == 0) return new(pre, order, watch, back, false, "Nothing changed in the files that Forebill reads.", false);
         bool Any(Func<string, bool> kind) => changed.Concat(lost).Any(kind); static bool Code(string f) => f.EndsWith(".tf") || f.EndsWith(".tofu") || f.EndsWith(".tfvars");
         var problems = Brief.Rank(drift.Added); var steps = changed.Where(Fixes.IsMigration).ToList(); var fresh = steps.Where(f => !before.ContainsKey(f)).ToList();

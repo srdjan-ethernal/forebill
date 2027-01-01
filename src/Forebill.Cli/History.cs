@@ -10,7 +10,7 @@ static class History
 {
     public sealed record Entry(string Commit, string Date, string Subject, Estimate Estimate, Comparison? Change);
 
-    static string Git(string dir, params string[] args)
+    internal static string Git(string dir, params string[] args)
     {
         var p = new ProcessStartInfo("git") { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, UseShellExecute = false };
         foreach (var a in args) p.ArgumentList.Add(a);
@@ -70,7 +70,9 @@ static class History
         string root = Git(folder, "rev-parse", "--show-toplevel").Trim(), here = Git(folder, "rev-parse", "--show-prefix").Trim();
         if (commit.StartsWith('-')) throw new UserError($"{commit} is not a commit");
         var files = new Dictionary<string, string>();
-        var names = Git(root, "ls-tree", "-r", "-z", commit).Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(l => l.StartsWith("100")).Select(l => l.Split('\t', 2)).Select(l => (Name: l[1], Hash: l[0].Split(' ')[2])).Where(n => Source.Wants(n.Name) && !n.Name.EndsWith("forebill.hcl")).ToList();
+        var listed = Git(root, "ls-tree", "-r", "-z", commit).Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(l => l.StartsWith("100")).Select(l => l.Split('\t', 2)).Select(l => (Name: l[1], Hash: l[0].Split(' ')[2])).ToList();
+        foreach (var n in listed.Where(n => n.Name.StartsWith(here) && Fixes.IsPrivate(n.Name[here.Length..]))) files[Fixes.InGit(n.Name[here.Length..])] = "";
+        var names = listed.Where(n => Source.Wants(n.Name) && !n.Name.EndsWith("forebill.hcl")).ToList();
         void Take(string prefix) { foreach (var n in names.Where(n => n.Name.StartsWith(prefix))) { string rel = Path.GetRelativePath("/x/" + here, "/x/" + n.Name).Replace('\\', '/'); if (!files.ContainsKey(rel) && Ours(rel)) files[rel] = Fixes.IsMarker(rel) ? "" : Blob(root, n.Hash); } }
         Take(here);
         if (files.Keys.Any(k => k.EndsWith("package.json"))) foreach (var n in names.Where(n => Fixes.IsLock(n.Name) && n.Name[..(n.Name.LastIndexOf('/') + 1)] is var top && top.Length < here.Length && here.StartsWith(top))) files[Path.GetRelativePath("/x/" + here, "/x/" + n.Name).Replace('\\', '/')] = "";

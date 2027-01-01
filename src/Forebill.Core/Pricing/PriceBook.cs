@@ -28,12 +28,14 @@ public sealed record Price(string Key, string Sku, Tier[] Tiers)
 public sealed class PriceBook
 {
     static readonly ConcurrentDictionary<string, PriceBook?> Cache = new();
-    readonly Dictionary<string, Price> _prices;
+    /// <summary>All prices, or the ones that were asked for when the book is read in place.</summary>
+    Dictionary<string, Price>? _prices;
+    readonly byte[] _text = []; readonly int _start; readonly ConcurrentDictionary<string, Price?> _asked = new(StringComparer.Ordinal);
 
     public string Region { get; }
     /// <summary>Publication date of the newest source file.</summary>
     public string Published { get; }
-    public int Count => _prices.Count;
+    public int Count => Everything.Count;
 
     public PriceBook(string region, string published, IEnumerable<Price> prices)
     {
@@ -41,8 +43,30 @@ public sealed class PriceBook
         _prices = prices.ToDictionary(p => p.Key, StringComparer.Ordinal);
     }
 
-    public Price? Find(string key) => _prices.GetValueOrDefault(key);
-    public IEnumerable<Price> All => _prices.Values;
+    PriceBook(string region, string published, byte[] text, int start) { Region = region; Published = published; _text = text; _start = start; }
+
+    Dictionary<string, Price> Everything => _prices ??= Parse(_text).ToDictionary(p => p.Key, StringComparer.Ordinal);
+    public Price? Find(string key) => _prices is { } all ? all.GetValueOrDefault(key) : _asked.GetOrAdd(key, Search);
+    public IEnumerable<Price> All => Everything.Values;
+
+    /// <summary>A book has thousands of prices and a project needs a few dozen. The keys are in order, so each one is found by halves, without reading the rest.</summary>
+    Price? Search(string key)
+    {
+        int low = _start, high = _text.Length;
+        while (low < high)
+        {
+            // An entry begins with a quote after "],", and the list itself begins with one. This takes the first entry that begins at the middle or later.
+            int middle = (low + high) / 2, at = low;
+            if (middle > low + 2) { int next = _text.AsSpan(middle - 2).IndexOf("],\""u8); if (next >= 0 && middle + next < high) at = middle + next; }
+            if (_text[at] != '"') return null; var r = new Utf8JsonReader(_text.AsSpan(at)); r.Read();
+            // A name is followed by a colon, so it is read as a text of its own.
+            string name = r.GetString()!; int order = string.CompareOrdinal(name, key), body = at + (int)r.BytesConsumed + 1;
+            if (order == 0) { int end = _text.AsSpan(body).IndexOf((byte)']'); using var one = JsonDocument.Parse(_text.AsMemory(body, end + 1)); return One(name, one.RootElement); }
+            if (order > 0) { if (at == low) return null; high = middle; }
+            else { int end = _text.AsSpan(body).IndexOf("],\""u8); if (end < 0) return null; low = body + end + 2; }
+        }
+        return null;
+    }
 
     /// <summary>User books in ~/.forebill/books win over the ones shipped with the program.</summary>
     public static PriceBook? ForRegion(string region) => Cache.GetOrAdd(region, r =>
@@ -64,18 +88,24 @@ public sealed class PriceBook
 
     public static PriceBook Read(Stream gz)
     {
-        using var z = new GZipStream(gz, CompressionMode.Decompress);
-        using var doc = JsonDocument.Parse(z);
-        var root = doc.RootElement;
-        var list = new List<Price>();
-        foreach (var p in root.GetProperty("prices").EnumerateObject())
-        {
-            // [sku, from, price, from, price, ...]
-            var a = p.Value; var tiers = new Tier[(a.GetArrayLength() - 1) / 2];
-            for (int i = 0; i < tiers.Length; i++) tiers[i] = new(a[1 + 2 * i].GetDecimal(), a[2 + 2 * i].GetDecimal());
-            list.Add(new(p.Name, a[0].GetString()!, tiers));
-        }
-        return new(root.GetProperty("region").GetString()!, root.GetProperty("published").GetString()!, list);
+        using var z = new GZipStream(gz, CompressionMode.Decompress); using var m = new MemoryStream(); z.CopyTo(m); var text = m.ToArray();
+        // Write makes this beginning, with the prices last and in order.
+        var r = new Utf8JsonReader(text); string region = "", published = "";
+        if (Is(ref r, JsonTokenType.StartObject) && Is(ref r, JsonTokenType.PropertyName) && r.ValueTextEquals("region"u8) && Is(ref r, JsonTokenType.String) && (region = r.GetString()!) != ""
+            && Is(ref r, JsonTokenType.PropertyName) && r.ValueTextEquals("published"u8) && Is(ref r, JsonTokenType.String) && (published = r.GetString()!) != ""
+            && Is(ref r, JsonTokenType.PropertyName) && r.ValueTextEquals("prices"u8) && Is(ref r, JsonTokenType.StartObject)) return new(region, published, text, (int)r.BytesConsumed);
+        using var doc = JsonDocument.Parse(text); return new(doc.RootElement.GetProperty("region").GetString()!, doc.RootElement.GetProperty("published").GetString()!, Parse(text));
+        static bool Is(ref Utf8JsonReader r, JsonTokenType t) => r.Read() && r.TokenType == t;
+    }
+
+    static List<Price> Parse(byte[] text) { using var doc = JsonDocument.Parse(text); return [.. doc.RootElement.GetProperty("prices").EnumerateObject().Select(p => One(p.Name, p.Value))]; }
+
+    /// <summary>[sku, from, price, from, price, ...]</summary>
+    static Price One(string key, JsonElement a)
+    {
+        var tiers = new Tier[(a.GetArrayLength() - 1) / 2];
+        for (int i = 0; i < tiers.Length; i++) tiers[i] = new(a[1 + 2 * i].GetDecimal(), a[2 + 2 * i].GetDecimal());
+        return new(key, a[0].GetString()!, tiers);
     }
 
     public void Write(Stream target)
@@ -84,7 +114,7 @@ public sealed class PriceBook
         using var w = new Utf8JsonWriter(z);
         w.WriteStartObject(); w.WriteString("region", Region); w.WriteString("published", Published);
         w.WriteStartObject("prices");
-        foreach (var p in _prices.Values.OrderBy(p => p.Key, StringComparer.Ordinal))
+        foreach (var p in Everything.Values.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
             w.WriteStartArray(p.Key); w.WriteStringValue(p.Sku);
             foreach (var t in p.Tiers) { w.WriteNumberValue(t.From); w.WriteNumberValue(t.Price); }

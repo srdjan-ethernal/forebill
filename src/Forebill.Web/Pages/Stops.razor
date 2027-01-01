@@ -1,0 +1,32 @@
+@page "/stops"
+@inject Workbench W
+@inject IJSRuntime JS
+<PageTitle>What if it stops? - Forebill</PageTitle>
+<section class="desk">
+    <header class="desk-top">
+        <div>
+            <h1 tabindex="-1">What if it stops?</h1>
+            <p>@(W.Stale ? "The code has an error right now. Correct it under Estimate." : _parts.Count == 0 ? "The code names no parts of a system." : "The parts that most others need stand first.")</p>
+        </div>
+        @if (_parts.Count > 0) { <div class="acts"><button type="button" class="btn" @onclick="Save">Save a page for the night</button></div> }
+    </header>
+    @if (_parts.Count > 0)
+    {
+        <ol class="gate">
+            @foreach (var (part, users, weak) in _parts)
+            {
+                <li class="@(users > 0 && weak.Any(Fixes.Serious) ? "no" : "")">
+                    <h2><code>@Map.Plain(part.Name)</code></h2>
+                    <p>@(users == 0 ? "Nothing else in the code names it." : $"Stops with it: {string.Join(", ", _map!.Reach(part.Name).Select(r => Map.Plain(r.Name)))}")</p>
+                    @if (weak.Count > 0) { <ul>@foreach (var f in weak) { <li>@f.Title@(Fixes.Serious(f) ? " (serious)" : "")</li> }</ul> }
+                </li>
+            }
+        </ol>
+        <p class="fine">@Map.Note The saved page says where to look and how each part comes back. The commands in its boxes only look.</p>
+    }
+</section>
+@code {
+    Map? _map; List<(Part Part, int Users, List<Fix> Weak)> _parts = [];
+    protected override void OnInitialized() { if (W.Result is null) W.OpenSample(); if (!W.Stale && W.Result is not null) { _map = Map.Of(W.Result.Project, W.View); _parts = _map.Ranked(W.All); } }
+    async Task Save() => await JS.InvokeVoidAsync("forebill.save", "when-something-stops.md", await Runbook.Make(_map!, W.All, false));
+}

@@ -23,6 +23,10 @@ const string Help = """
       brief <path>                    the three things to do first, in plain words
       ready <path>                    can it go live? Eight questions, answered from the
                                       code. --strict ends with code 2 on a no
+      impact <path> [part]            what stops when one part stops, and which parts
+                                      the most others need
+      runbook <path>                  a page for the night when something stops: where to
+                                      look, in which order, and how it comes back
       steps <path>                    all improvements in steps, one pull request each
       tell <folder> --since <commit>  what a change does, in plain words, ready for a
                                       pull request
@@ -96,7 +100,7 @@ const string Help = """
 
     Prices ship with the program. Only "prices update", "modules fetch", "comment"
     and "notify" use the network. "ask", "brief", "explain", "ready", "release",
-    "steps", "tell" and "comment" use servers on this computer, if they run:
+    "runbook", "steps", "tell" and "comment" use servers on this computer, if they run:
     FOREBILL_MODEL for money (default http://127.0.0.1:8080) and
     FOREBILL_GENERAL_MODEL for the other areas (default http://127.0.0.1:8081).
     """;
@@ -140,7 +144,7 @@ static async Task<int> Execute(string[] args)
     }
     if (paths.Count == 0) throw new UserError($"{command} needs a folder or a file. Try --help");
 
-    var s = Session.Open(command is "explain" or "accept" ? paths[0] : paths[^1], o);
+    var s = Session.Open(command is "explain" or "accept" or "impact" ? paths[0] : paths[^1], o);
     Report.Use(s.Config);
     switch (command)
     {
@@ -192,6 +196,19 @@ static async Task<int> Execute(string[] args)
         case "tell":
         {
             return Output((await History.Since(s, o.Since ?? throw new UserError("tell needs a folder in git and --since <commit>")).InWords()).Text(), o);
+        }
+        case "impact":
+        {
+            if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
+            var map = Map.Of(s.Project, s.Files); var open = Fixes.Improve(s.Estimate, s.Config, s.Files);
+            if (paths.Count > 1) { var part = map.Find(paths[^1]) ?? throw new UserError($"{paths[^1]} is not one part of this project. Without a name, impact lists them all"); return Output(map.Text(part.Name, open), o); }
+            if (map.Parts.Count == 0) return Output("The code names no parts of a system.\n", o);
+            return Output(Table(["part", "needed by", "weak places"], map.Ranked(open).Select(x => new[] { Map.Plain(x.Part.Name), x.Users == 0 ? "" : $"{x.Users}", string.Join(", ", x.Weak.Select(f => f.Check).Distinct()) })) + Map.Note, o);
+        }
+        case "runbook":
+        {
+            if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
+            return Output(await Runbook.Make(Map.Of(s.Project, s.Files), Fixes.Improve(s.Estimate, s.Config, s.Files), true), o);
         }
         case "release":
             return Output((await History.Release(s, o.Since ?? throw new UserError("release needs a folder in git and --since <commit>, the version that runs now")).InWords()).Text(), o);

@@ -36,6 +36,8 @@ static class Files
         if (Directory.Exists(Path.Combine(path, ".azure-pipelines"))) Walk(Path.Combine(path, ".azure-pipelines"), ".azure-pipelines/", true);
         foreach (var dir in new[] { ".terraform/modules", ".forebill/modules" })
             if (Directory.Exists(Path.Combine(path, dir))) Walk(Path.Combine(path, dir), dir + "/", true);
+        // Git says which private files it keeps. A file that git ignores is where it belongs.
+        try { foreach (var f in History.Git(path, "ls-files", "-z").Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(Estimation.Fixes.IsPrivate)) files[Estimation.Fixes.InGit(f)] = ""; } catch (UserError) { }
         // In a repository with several programs the lock file often stands at the top.
         if (files.Keys.Any(k => k.EndsWith("package.json")) && !File.Exists(Path.Combine(path, ".git")) && !Directory.Exists(Path.Combine(path, ".git")))
         {

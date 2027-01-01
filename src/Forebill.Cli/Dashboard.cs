@@ -57,11 +57,11 @@ static class Dashboard
         bool Mine(string home, string file) => Path.GetFullPath(Path.Combine(home, file)) is var f && !all.Any(x => x.Length > home.Length && Under(x, home) && Under(f, x));
         var list = new List<Place>();
         List<int> Past(string p, string region, Config c, Func<Fix, bool> keep) { try { return [.. History.Problems(p, o.Count ?? 12, region, c, keep).Select(h => h.Open.Count)]; } catch (UserError) { return []; } }
-        foreach (var p in homes) { var s = Session.Open(p, o); if (!s.Project.Diagnostics.Any(d => d.Severity == Severity.Error)) { bool Keep(Fix f) => !Fixes.IsText(f.Address) || Mine(p, f.Address); list.Add(new(Name(p), [.. Fixes.Improve(s.Estimate, s.Config, s.Files).Where(Keep)], s.Config, Past(p, s.Region, s.Config, Keep))); } }
+        foreach (var p in homes) { var s = Session.Open(p, o); if (!s.Project.Diagnostics.Any(d => d.Severity == Severity.Error)) { bool Keep(Fix f) => !Fixes.IsText(f.Address) && !Fixes.IsPrivate(f.Address) || Mine(p, f.Address); list.Add(new(Name(p), [.. Fixes.Improve(s.Estimate, s.Config, s.Files).Where(Keep)], s.Config, Past(p, s.Region, s.Config, Keep))); } }
         foreach (var p in repos)
         {
-            var c = Session.Settings(p, o); var files = Files.Read(p).Where(f => Fixes.IsText(f.Key) && Mine(p, f.Key)).ToDictionary(f => f.Key, f => f.Value); if (files.Count == 0) continue;
-            list.Add(new(Name(p) + (homes.Any(h => Under(h, p)) ? " (other files)" : ""), Fixes.Improve(Estimator.Run(Source.Load(files), c), c, files), c, Past(p, c.DefaultRegion ?? "us-east-1", c, f => Fixes.IsText(f.Address) && Mine(p, f.Address))));
+            var c = Session.Settings(p, o); var files = Files.Read(p).Where(f => (Fixes.IsText(f.Key) || Fixes.KeptInGit(f.Key) is not null) && Mine(p, Fixes.KeptInGit(f.Key) ?? f.Key)).ToDictionary(f => f.Key, f => f.Value); if (files.Count == 0) continue;
+            list.Add(new(Name(p) + (homes.Any(h => Under(h, p)) ? " (other files)" : ""), Fixes.Improve(Estimator.Run(Source.Load(files), c), c, files), c, Past(p, c.DefaultRegion ?? "us-east-1", c, f => (Fixes.IsText(f.Address) || Fixes.IsPrivate(f.Address)) && Mine(p, f.Address))));
         }
         return list;
     }

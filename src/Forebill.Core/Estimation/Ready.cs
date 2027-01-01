@@ -26,7 +26,7 @@ public sealed record Ready(IReadOnlyList<Question> Questions, string Say, bool B
     static readonly (string Text, string Resource, Func<string, bool> File, string[] Checks)[] All =
     [
         ("Is it closed to strangers?", "security_group|firewall|_lb|gateway|k8s_|storage|s3_bucket|db_|sql", f => Fixes.IsCompose(f) || Fixes.IsNginx(f), ["open-port", "public-database", "public-files", "password-login", "open-proxy", "path-escape", "folder-listing", "cluster-rights", "pod-privileged", "open-management", "error-details", "any-origin", "any-host", "pipeline-input"]),
-        ("Are passwords and keys kept out of the code?", ".", f => true, ["secret-in-code", "image-context", "machine-keys"]),
+        ("Are passwords and keys kept out of the code?", ".", f => true, ["secret-in-code", "private-files", "env-file", "image-context", "machine-keys"]),
         ("Is what customers send protected on the way?", "_lb|listener|gateway|cloudfront|cdn|frontdoor|ingress", f => Fixes.IsNginx(f), ["plain-http", "old-tls", "fast-tls", "unchecked-certificate", "redirect-text"]),
         ("Does the data come back after a mistake?", "db_|rds_|sql|dynamodb|cosmosdb|s3_bucket|storage_(account|bucket)|postgres|mysql|ebs_volume", f => Fixes.IsMigration(f) || Fixes.IsCompose(f), ["database-backup", "restore-point", "database-files", "database-lock", "vault-lock", "file-versions", "data-loss", "whole-table", "auto-schema"]),
         ("Does it go on when one part fails?", "autoscaling|ecs_service|k8s_workload|lambda|function|node_pool|kubernetes_cluster|scale_set|db_|sql|elasticache", f => Fixes.IsCompose(f), ["database-standby", "database-growth", "cache-failover", "single-copy", "health-check", "restart-policy", "pod-disruption", "memory-limit", "image-stop"]),
@@ -38,7 +38,7 @@ public sealed record Ready(IReadOnlyList<Question> Questions, string Say, bool B
 
     public static Ready Of(IReadOnlyList<Fix> found, Estimate estimate, Config config, IReadOnlyDictionary<string, string>? files)
     {
-        var types = estimate.Project.Resources.Select(r => r.Type).Distinct().ToList(); var names = files?.Keys.Where(k => !k.StartsWith("..") && !k.StartsWith(".terraform/") && k != Config.FileName).ToList() ?? [];
+        var types = estimate.Project.Resources.Select(r => r.Type).Distinct().ToList(); var names = files?.Keys.Where(k => !k.StartsWith("..") && !k.StartsWith(".git/") && !k.StartsWith(".terraform/") && k != Config.FileName).ToList() ?? [];
         var list = All.Select(q =>
         {
             var open = Brief.Rank(found.Where(f => q.Checks.Contains(f.Check))); var off = q.Checks.Where(c => config.Checks.Any(x => x.Id == c && x.Block is null)).ToList();
