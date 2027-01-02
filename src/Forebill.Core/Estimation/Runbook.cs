@@ -56,7 +56,7 @@ public static class Runbook
     static string Quoted(string path) => Regex.IsMatch(path, @"^[\w./-]+$") ? path : $"\"{path.Replace("\"", "")}\"";
 
     /// <param name="found">All improvements that are open, to name the weak places.</param>
-    public static async Task<string> Make(Map map, IReadOnlyList<Fix> found, bool words, HttpClient? client = null)
+    public static async Task<string> Make(Map map, IReadOnlyList<Fix> found, bool words, HttpClient? client = null, IReadOnlyDictionary<string, string>? know = null)
     {
         var ways = map.Parts.Select(p => (Part: p, Way: Way(p))).Where(x => x.Way is not null).ToList(); var s = new StringBuilder("# When something stops\n"); if (ways.Count == 0) return s.Append("\nThe code names no part that this page knows how to look at.\n").ToString();
         string say = words ? await Words(map, found, client) : ""; if (say != "") s.Append($"\n{say}\n");
@@ -65,11 +65,12 @@ public static class Runbook
         int Depth(string n) => map.Reach(n).Select(r => r.Steps).DefaultIfEmpty(0).Max();
         var order = ways.OrderBy(x => Depth(x.Part.Name)).ThenByDescending(x => map.Needs(x.Part.Name).Count).ThenBy(x => x.Part.Name, StringComparer.Ordinal).ToList(); var linked = order.Where(x => map.Needs(x.Part.Name).Count + map.Users(x.Part.Name).Count > 0).ToList();
         s.Append("\n## Look in this order\n\n"); int i = 0; foreach (var x in linked.Count > 1 ? linked : order) s.Append($"{++i}. {Map.Plain(x.Part.Name)}\n"); if (linked.Count > 1) s.Append("\nThis goes from the door inwards. When several stop together, the last one of them is usually the cause.\n");
+        if (map.Mermaid(found) is { Length: > 0 } drawing) s.Append($"\n```mermaid\n{drawing}```\n");
         foreach (var (p, way) in order)
         {
             var reach = map.Reach(p.Name); var needs = map.Needs(p.Name); var weak = Map.Weak(p.Name, found);
             s.Append($"\n## {Map.Plain(p.Name)}\n\n"); if (reach.Count > 0) s.Append($"Stops with it: {Names(reach.Select(r => r.Name))}.\n"); if (needs.Count > 0) s.Append($"Look behind it: {Names(needs.Order(StringComparer.Ordinal))}.\n"); if (reach.Count + needs.Count > 0) s.Append('\n');
-            s.Append($"```\n{way!.Value.Look}\n```\n\n{way.Value.Back}.\n"); if (Kept(p) is { } kept) s.Append($"{kept}\n");
+            s.Append($"```\n{way!.Value.Look}\n```\n\n{way.Value.Back}.\n"); if (Kept(p) is { } kept) s.Append($"{kept}\n"); if (know?.GetValueOrDefault(p.Name) is { } people) s.Append($"Ask: {people}.\n");
             if (weak.Count > 0) s.Append("\nKnow before it happens:\n").Append(string.Concat(weak.Select(f => $"- {f.Title}. {f.Why}\n")));
         }
         return s.Append(Map.Note).Append("Nobody has tried these steps yet. Try them once on a quiet day.\n").Append(say != "" ? "A language model on this computer wrote the first lines. The rest comes from the code.\n" : "").ToString();

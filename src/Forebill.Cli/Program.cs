@@ -25,6 +25,10 @@ const string Help = """
                                       code. --strict ends with code 2 on a no
       impact <path> [part]            what stops when one part stops, and which parts
                                       the most others need
+      suspect <folder> <part>         what changed before it stopped: commits to the part
+                                      and to all that it needs. --since <commit> that
+                                      still worked
+      who <folder> [part]             whom to ask about each part, from git
       runbook <path>                  a page for the night when something stops: where to
                                       look, in which order, and how it comes back
       steps <path>                    all improvements in steps, one pull request each
@@ -100,7 +104,7 @@ const string Help = """
 
     Prices ship with the program. Only "prices update", "modules fetch", "comment"
     and "notify" use the network. "ask", "brief", "explain", "ready", "release",
-    "runbook", "steps", "tell" and "comment" use servers on this computer, if they run:
+    "runbook", "steps", "suspect", "tell" and "comment" use servers on this computer, if they run:
     FOREBILL_MODEL for money (default http://127.0.0.1:8080) and
     FOREBILL_GENERAL_MODEL for the other areas (default http://127.0.0.1:8081).
     """;
@@ -144,7 +148,7 @@ static async Task<int> Execute(string[] args)
     }
     if (paths.Count == 0) throw new UserError($"{command} needs a folder or a file. Try --help");
 
-    var s = Session.Open(command is "explain" or "accept" or "impact" ? paths[0] : paths[^1], o);
+    var s = Session.Open(command is "explain" or "accept" or "impact" or "suspect" or "who" ? paths[0] : paths[^1], o);
     Report.Use(s.Config);
     switch (command)
     {
@@ -201,6 +205,7 @@ static async Task<int> Execute(string[] args)
         {
             if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
             var map = Map.Of(s.Project, s.Files); var open = Fixes.Improve(s.Estimate, s.Config, s.Files);
+            if (o.Format == "mermaid") return Output(map.Mermaid(open) is { Length: > 0 } drawing ? drawing : throw new UserError("the code names no connection between parts, so there is nothing to draw"), o);
             if (paths.Count > 1) { var part = map.Find(paths[^1]) ?? throw new UserError($"{paths[^1]} is not one part of this project. Without a name, impact lists them all"); return Output(map.Text(part.Name, open), o); }
             if (map.Parts.Count == 0) return Output("The code names no parts of a system.\n", o);
             return Output(Table(["part", "needed by", "weak places"], map.Ranked(open).Select(x => new[] { Map.Plain(x.Part.Name), x.Users == 0 ? "" : $"{x.Users}", string.Join(", ", x.Weak.Select(f => f.Check).Distinct()) })) + Map.Note, o);
@@ -208,7 +213,17 @@ static async Task<int> Execute(string[] args)
         case "runbook":
         {
             if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
-            return Output(await Runbook.Make(Map.Of(s.Project, s.Files), Fixes.Improve(s.Estimate, s.Config, s.Files), true), o);
+            return Output(await Runbook.Make(Map.Of(s.Project, s.Files), Fixes.Improve(s.Estimate, s.Config, s.Files), true, null, Trail.Names(s)), o);
+        }
+        case "suspect":
+        {
+            if (paths.Count < 2) throw new UserError("suspect needs a folder and the part that stopped, such as: forebill suspect . db");
+            return Output(await Trail.Suspect(s, paths[^1], o.Since, o.Count ?? 10, true), o);
+        }
+        case "who":
+        {
+            var list = Trail.Who(s, paths.Count > 1 ? paths[^1] : null); if (list.Count == 0) return Output("Git knows no changes to the parts of this project.\n", o);
+            return Output(Table(["part", "people", "ask first", "last change"], list.Select(x => new[] { Map.Plain(x.Name), $"{x.List.Count}", string.Join(", ", x.List.Take(3).Select(p => p.Name)), x.Last })) + (list.Count(x => x.List.Count == 1) is > 0 and var alone ? $"\n{(alone == 1 ? "1 part was" : $"{alone} parts were")} only ever changed by one person. Show {(alone == 1 ? "it" : "them")} to somebody else before that person is on holiday.\n" : "") + "\nThis counts changes in git. It does not say who works well or much.\n", o);
         }
         case "release":
             return Output((await History.Release(s, o.Since ?? throw new UserError("release needs a folder in git and --since <commit>, the version that runs now")).InWords()).Text(), o);

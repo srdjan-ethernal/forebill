@@ -34,6 +34,7 @@ public static partial class Fixes
         ["debug-logs"] = (Area.Logs, 2, "Programs that log every small step in production"), ["error-details"] = (Area.Security, 2, "Programs that show visitors their inside"), ["unchecked-certificate"] = (Area.Security, 2, "Database connections that accept any certificate"),
         ["open-management"] = (Area.Security, 1, "Management pages of a program that answer to everyone"), ["auto-schema"] = (Area.Reliability, 1, "Programs that change or delete tables when they start"), ["package-updates"] = (Area.Security, 2, "Projects where nobody hears about holes in packages"),
         ["private-files"] = (Area.Security, 1, "Private keys and Terraform state that stand in git"), ["env-file"] = (Area.Security, 2, "Files with passwords that stand in git"),
+        ["unwritten-setting"] = (Area.Delivery, 3, "Settings that a program needs and no list names"),
         ["any-host"] = (Area.Security, 3, "Programs that answer to any name"), ["any-origin"] = (Area.Security, 2, "Programs that any web page may call"),
         ["lock-file"] = (Area.Delivery, 2, "Programs without a list of exact package versions"), ["loose-version"] = (Area.Delivery, 2, "Packages that can become any newer version"), ["dev-server"] = (Area.Speed, 2, "Images that start a server made for development"),
         ["image-stop"] = (Area.Reliability, 3, "Containers that are killed in the middle of their work"), ["image-context"] = (Area.Security, 2, "Images that can contain private files"),

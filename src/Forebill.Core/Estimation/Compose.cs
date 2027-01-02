@@ -11,7 +11,7 @@ public static partial class Fixes
     static readonly Regex ComposeName = new(@"^(docker-)?compose([.-][^/]*)?\.ya?ml$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
     public static bool IsCompose(string path) => ComposeName.IsMatch(path.Split('/')[^1]);
     /// <summary>Files that are checked as text. They have no price of their own.</summary>
-    public static bool IsText(string path) => IsPage(path) || IsDockerfile(path) || IsPipeline(path) || IsCompose(path) || IsNginx(path) || IsMigration(path) || IsSettings(path) || IsPackages(path) || IsSpring(path) || IsDjango(path) || IsUpdater(path);
+    public static bool IsText(string path) => IsPage(path) || IsDockerfile(path) || IsPipeline(path) || IsCompose(path) || IsNginx(path) || IsMigration(path) || IsSettings(path) || IsPackages(path) || IsSpring(path) || IsDjango(path) || IsExample(path) || IsUpdater(path);
 
     static readonly Dictionary<int, string> DataPorts = new() { [5432] = "PostgreSQL", [3306] = "MySQL", [1433] = "SQL Server", [27017] = "MongoDB", [6379] = "Redis", [9200] = "Elasticsearch", [11211] = "Memcached", [5672] = "RabbitMQ", [15672] = "the RabbitMQ console", [2375] = "Docker" };
 

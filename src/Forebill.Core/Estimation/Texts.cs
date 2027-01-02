@@ -26,7 +26,7 @@ public static partial class Fixes
             catch (RegexMatchTimeoutException) { }
         }
         try { Nginx(files, Tell); } catch (RegexMatchTimeoutException) { }
-        Migrations(files, whole, Tell); Updates(files, Tell); Secrets(files, Tell); KeptPrivate(files, Tell);
+        Migrations(files, whole, Tell); Updates(files, Tell); Secrets(files, Tell); KeptPrivate(files, Tell); Unwritten(files, Tell);
         return list;
     }
 

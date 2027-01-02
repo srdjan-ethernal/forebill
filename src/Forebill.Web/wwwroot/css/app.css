@@ -169,3 +169,4 @@ pre{margin:0;padding:18px;background:var(--stripe);overflow-x:auto;line-height:1
 .gate{list-style:none;margin:24px 0;padding:0}.gate>li{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:4px 32px;padding:16px 10px;border-bottom:1px solid var(--rule)}.gate>li:nth-child(odd){background:var(--stripe)}
 .gate h2{font-size:20px;margin:0}.gate p{margin:0}.gate ul{grid-column:2;margin:4px 0 0;padding-left:18px}.gate .no b{color:var(--red)}.gate .unknown b{color:var(--soft)}
 @media(max-width:700px){.gate>li{grid-template-columns:1fr}.gate ul{grid-column:1}}
+.map{overflow-x:auto;margin:24px 0 8px}.map svg{display:block}.map rect{fill:var(--paper);stroke:var(--green);stroke-width:1.5}.map .weak rect{stroke:var(--red);stroke-width:3}.map text{font:13px var(--mono);fill:var(--ink)}.map .line{fill:none;stroke:var(--soft);stroke-width:1.5}.map marker path{fill:var(--soft)}

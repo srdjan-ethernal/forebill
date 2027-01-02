@@ -12,6 +12,7 @@
     </header>
     @if (_parts.Count > 0)
     {
+        @if (_drawing != "") { <div class="map" tabindex="0" role="region" aria-label="Drawing of the system">@((MarkupString)_drawing)</div><p class="fine">An arrow goes from a part to what it needs. A red frame marks a serious weak place.</p> }
         <ol class="gate">
             @foreach (var (part, users, weak) in _parts)
             {
@@ -26,7 +27,7 @@
     }
 </section>
 @code {
-    Map? _map; List<(Part Part, int Users, List<Fix> Weak)> _parts = [];
-    protected override void OnInitialized() { if (W.Result is null) W.OpenSample(); if (!W.Stale && W.Result is not null) { _map = Map.Of(W.Result.Project, W.View); _parts = _map.Ranked(W.All); } }
+    Map? _map; List<(Part Part, int Users, List<Fix> Weak)> _parts = []; string _drawing = "";
+    protected override void OnInitialized() { if (W.Result is null) W.OpenSample(); if (!W.Stale && W.Result is not null) { _map = Map.Of(W.Result.Project, W.View); _parts = _map.Ranked(W.All); _drawing = _map.Svg(W.All); } }
     async Task Save() => await JS.InvokeVoidAsync("forebill.save", "when-something-stops.md", await Runbook.Make(_map!, W.All, false));
 }

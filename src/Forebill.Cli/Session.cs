@@ -22,7 +22,7 @@ sealed record Options
             decimal Number() => decimal.TryParse(Value(), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : throw new UserError($"{args[i - 1]} needs a number above 0");
             switch (args[i])
             {
-                case "--format": o.Format = Value(); if (!Report.Formats.Contains(o.Format)) throw new UserError($"--format must be one of {string.Join(", ", Report.Formats)}"); break;
+                case "--format": o.Format = Value(); if (o.Format != "mermaid" && !Report.Formats.Contains(o.Format)) throw new UserError($"--format must be one of {string.Join(", ", Report.Formats)}, or mermaid for impact"); break;
                 case "--out": o.Out = Value(); break; case "--area": o.Area = Value(); break; case "--by": o.By = Value(); break; case "--config": o.Config = Value(); break; case "--var-file": o.VarFiles.Add(Value()); break;
                 case "--region": o.Region = Value(); break; case "--currency": o.Currency = Value().ToUpperInvariant(); break; case "--since": o.Since = Value(); break; case "--bill": o.Bill = Value(); break; case "--reason": o.Reason = Value(); break;
                 case "--until": o.Until = DateOnly.TryParseExact(Value(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : throw new UserError("--until needs a date such as 2027-06-30"); break;
