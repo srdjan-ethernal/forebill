@@ -1,0 +1,176 @@
+WEBVTT
+
+00:00:01.700 --> 00:00:05.938
+Friday, ten to five. One small
+change goes out. Three lines.
+
+00:00:06.588 --> 00:00:10.355
+The first line makes the bill four
+hundred and seventeen dollars bigger.
+
+00:00:10.395 --> 00:00:11.380
+Every month.
+
+00:00:12.330 --> 00:00:15.709
+The second removes the backups
+of the order database.
+
+00:00:16.659 --> 00:00:19.363
+The third opens a door
+to the whole internet.
+
+00:00:20.513 --> 00:00:23.637
+Nothing breaks. Nobody notices. Not yet.
+
+00:00:24.388 --> 00:00:25.753
+This is Forebill.
+
+00:00:25.903 --> 00:00:28.153
+It reads the code that runs your systems,
+
+00:00:28.193 --> 00:00:31.671
+and tells you what a change
+will do before it goes live.
+
+00:00:32.321 --> 00:00:35.906
+Here is that same change. The
+cost. The backups. The open door.
+
+00:00:35.946 --> 00:00:38.080
+And which one to look at first.
+
+00:00:39.129 --> 00:00:42.558
+It doesn't stop at a warning. It
+writes the fix into your code.
+
+00:00:42.598 --> 00:00:44.490
+You read it, and you decide.
+
+00:00:46.140 --> 00:00:48.281
+Teams now move faster than ever.
+
+00:00:48.321 --> 00:00:50.870
+In Google's twenty twenty-five survey,
+
+00:00:50.910 --> 00:00:54.891
+ninety percent of people who
+build software use AI at work.
+
+00:00:54.931 --> 00:00:59.097
+The same research links more
+AI to less stable releases.
+
+00:01:00.246 --> 00:01:05.180
+Twenty-nine percent of cloud infrastructure
+spending is estimated to be wasted.
+
+00:01:05.220 --> 00:01:08.970
+That share is rising for the
+first time in five years.
+
+00:01:09.920 --> 00:01:13.652
+And human error plays a part
+in nine out of ten outages.
+
+00:01:14.702 --> 00:01:18.473
+More code, written faster. Somebody
+still has to check it all.
+
+00:01:19.523 --> 00:01:24.266
+Forebill looks at the whole system at
+once: cost, speed, network, interface,
+
+00:01:24.306 --> 00:01:27.299
+reliability, logs, security, and delivery.
+
+00:01:28.749 --> 00:01:32.161
+In our sample shop, it found
+forty-one things to improve.
+
+00:01:32.201 --> 00:01:35.942
+It can write thirty-two of
+them into the code by itself.
+
+00:01:37.092 --> 00:01:41.318
+And it answers the questions that
+keep teams awake. Can this go live?
+
+00:01:44.268 --> 00:01:46.305
+What can we promise our customers?
+
+00:01:48.356 --> 00:01:50.555
+What happens if one part stops?
+
+00:01:52.404 --> 00:01:54.274
+And can we stay inside the budget?
+
+00:01:54.314 --> 00:01:58.428
+It finds the changes that get you
+there, and prices the code again.
+
+00:01:59.878 --> 00:02:01.479
+You can ask in plain words.
+
+00:02:01.519 --> 00:02:04.943
+An AI model on your own computer
+works out what you mean.
+
+00:02:04.983 --> 00:02:07.496
+But the amounts never come from the model.
+
+00:02:07.536 --> 00:02:11.289
+They come from the public
+prices of the cloud providers.
+
+00:02:12.539 --> 00:02:15.096
+We trained that model on our own examples.
+
+00:02:15.136 --> 00:02:19.752
+It gets ninety-five of a hundred
+handwritten questions exactly right.
+
+00:02:20.902 --> 00:02:24.780
+Your code stays with you. It
+is not sent to any AI service.
+
+00:02:25.830 --> 00:02:30.763
+It reads the files teams already have,
+for Amazon, Microsoft and Google clouds.
+
+00:02:30.803 --> 00:02:35.484
+And it works where they work: in the
+command line, the browser, the editor,
+
+00:02:35.524 --> 00:02:37.636
+and next to an AI assistant.
+
+00:02:38.886 --> 00:02:42.945
+It is early. No company runs it
+yet, and we say that openly.
+
+00:02:43.695 --> 00:02:48.353
+If you run software, start with one
+project. Open it in your browser today.
+
+00:02:48.393 --> 00:02:50.935
+No account, and nothing to install.
+
+00:02:52.485 --> 00:02:56.038
+If you invest, this is the moment
+before the first customer.
+
+00:02:56.078 --> 00:02:58.613
+The product is built, the model is trained,
+
+00:02:58.653 --> 00:03:01.518
+and software is only being written faster.
+
+00:03:03.167 --> 00:03:06.393
+Somewhere this Friday, three
+small lines will change.
+
+00:03:06.943 --> 00:03:08.965
+This time, you will know first.
+
+00:03:10.315 --> 00:03:11.811
+Forebill.
