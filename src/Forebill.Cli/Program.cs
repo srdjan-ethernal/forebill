@@ -20,6 +20,11 @@ const string Help = """
       review <folder> --since <commit>
                                       only what a change adds or solves. --strict
                                       ends with code 2 when it adds a problem
+      promise <path> [<percent>]      how much uptime you can promise, what would raise it,
+                                      and how much data a bad day can take
+      twins <path> <path>             what differs between two environments, such as
+                                      staging and production. Or one folder with
+                                      two --var-file
       brief <path>                    the three things to do first, in plain words
       ready <path>                    can it go live? Eight questions, answered from the
                                       code. --strict ends with code 2 on a no
@@ -31,6 +36,8 @@ const string Help = """
       who <folder> [part]             whom to ask about each part, from git
       runbook <path>                  a page for the night when something stops: where to
                                       look, in which order, and how it comes back
+      tour <path>                     a page for a new colleague: what is here, how to
+                                      start it, how a change gets out, whom to ask
       steps <path>                    all improvements in steps, one pull request each
       tell <folder> --since <commit>  what a change does, in plain words, ready for a
                                       pull request
@@ -103,8 +110,8 @@ const string Help = """
       --untrusted         ignore forebill.hcl in the folder, for code from strangers
 
     Prices ship with the program. Only "prices update", "modules fetch", "comment"
-    and "notify" use the network. "ask", "brief", "explain", "ready", "release",
-    "runbook", "steps", "suspect", "tell" and "comment" use servers on this computer, if they run:
+    and "notify" use the network. "ask", "brief", "explain", "promise", "ready",
+    "release", "runbook", "steps", "suspect", "tell", "tour", "twins" and "comment" use servers on this computer, if they run:
     FOREBILL_MODEL for money (default http://127.0.0.1:8080) and
     FOREBILL_GENERAL_MODEL for the other areas (default http://127.0.0.1:8081).
     """;
@@ -146,9 +153,18 @@ static async Task<int> Execute(string[] args)
         if (chosen[0] != "prices") chosen = [.. chosen, .. o.Untrusted ? ["--untrusted"] : Array.Empty<string>(), .. o.Config is { } file ? ["--config", file] : Array.Empty<string>(), .. o.Region != "" ? ["--region", o.Region] : Array.Empty<string>(), .. o.Currency is { } money ? ["--currency", money] : Array.Empty<string>(), .. o.VarFiles.SelectMany(v => new[] { "--var-file", v })];
         Console.WriteLine($"> forebill {string.Join(' ', chosen.Select(x => x.Contains(' ') ? $"\"{x}\"" : x))}\n"); return await Execute(chosen);
     }
+    if (command == "twins")
+    {
+        bool values = paths.Count == 1 && o.VarFiles.Count == 2; if (!values && paths.Count != 2) throw new UserError("twins needs two folders, or one folder and two --var-file");
+        Session One(int i) { var x = Session.Open(values ? paths[0] : paths[i], values ? o.With(o.VarFiles[i]) : o); return x.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong ? throw new UserError($"{x.Path}: {wrong.Message}") : x; }
+        string Called(int i) => values ? Path.GetFileNameWithoutExtension(o.VarFiles[i]) : Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(paths[i]))) is var n && Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(paths[1 - i]))) == n ? paths[i] : n;
+        var a = One(0); var b = One(1); var twins = Twins.Of(Called(0), a.Project, a.Files, Called(1), b.Project, b.Files);
+        if (o.Format == "json") return Output(System.Text.Json.JsonSerializer.Serialize(twins.Gaps.Select(g => new { kind = g.Kind.ToString().ToLowerInvariant(), part = g.Part, setting = g.Setting, left = g.Left, right = g.Right }), new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n", o);
+        return Output((await twins.InWords()).Text(), o);
+    }
     if (paths.Count == 0) throw new UserError($"{command} needs a folder or a file. Try --help");
 
-    var s = Session.Open(command is "explain" or "accept" or "impact" or "suspect" or "who" ? paths[0] : paths[^1], o);
+    var s = Session.Open(command is "explain" or "accept" or "impact" or "suspect" or "who" or "promise" ? paths[0] : paths[^1], o);
     Report.Use(s.Config);
     switch (command)
     {
@@ -214,6 +230,17 @@ static async Task<int> Execute(string[] args)
         {
             if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
             return Output(await Runbook.Make(Map.Of(s.Project, s.Files), Fixes.Improve(s.Estimate, s.Config, s.Files), true, null, Trail.Names(s)), o);
+        }
+        case "promise":
+        {
+            if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
+            decimal? want = paths.Count < 2 ? null : decimal.TryParse(paths[1].TrimEnd('%'), System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var n) && n is >= 50 and <= 100 ? n : throw new UserError($"{paths[1]} is not a promise. Write a percentage such as 99.9");
+            return Output((await Promise.Of(s.Project, s.Files).InWords()).Text(want), o);
+        }
+        case "tour":
+        {
+            if (s.Project.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } wrong) throw new UserError(wrong.Message);
+            return Output(await Tour.Make(Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(s.Path))), Map.Of(s.Project, s.Files), Fixes.Improve(s.Estimate, s.Config, s.Files), s.Files, true, null, Trail.Names(s)), o);
         }
         case "suspect":
         {

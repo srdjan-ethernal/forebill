@@ -13,6 +13,9 @@ sealed record Options
     public decimal? Budget { get; set; } public decimal? Users { get; set; } public decimal Growth { get; set; } public int? Count { get; set; } public string? Reason { get; set; } public DateOnly? Until { get; set; }
     public bool Details { get; set; } public bool Apply { get; set; } public bool Strict { get; set; } public bool Untrusted { get; set; } public bool Help { get; set; }
 
+    /// <summary>The same options with one file of values.</summary>
+    public Options With(string values) { var o = new Options { Region = Region, Config = Config, Currency = Currency, Untrusted = Untrusted }; o.VarFiles.Add(values); return o; }
+
     public static Options Read(string[] args)
     {
         var o = new Options();

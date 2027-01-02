@@ -34,7 +34,7 @@ jobs:
             case "$name" in ""|not-found) continue ;; esac
             sed "s|<title>.*</title>|<title>${title:-Forebill}</title>|" out/wwwroot/index.html > "out/wwwroot/$name.html"
           done
-          test -s out/wwwroot/overview.html && test -s out/wwwroot/ready.html && test -s out/wwwroot/stops.html
+          test -s out/wwwroot/overview.html && test -s out/wwwroot/ready.html && test -s out/wwwroot/stops.html && test -s out/wwwroot/promise.html
           test -s out/wwwroot/estimate.html
           touch out/wwwroot/.nojekyll
       - uses: actions/upload-pages-artifact@v3

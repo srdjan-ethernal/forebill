@@ -106,6 +106,17 @@ public static class Ask
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return (null, "The model gave no usable answer. Ask in other words."); }
     }
 
+    /// <summary>A sentence or two about a list of facts, or nothing: when no model runs, or when it names what the facts do not.</summary>
+    internal static async Task<string> Say(string task, string given, HttpClient? client, int most = 360)
+    {
+        try
+        {
+            var schema = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject { ["say"] = new JsonObject { ["type"] = "string", ["maxLength"] = most } }, ["required"] = new JsonArray("say"), ["additionalProperties"] = false };
+            string say = Regex.Replace((JsonNode.Parse(await Complete(General, task, given, schema, client, 200)) as JsonObject)?["say"]?.GetValue<string>() ?? "", @"\s+", " ").Trim(); return Explain.Honest(say, given) ? say : "";
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException or InvalidOperationException or TaskCanceledException) { return ""; }
+    }
+
     internal static async Task<string> Complete(string server, string system, string user, JsonObject schema, HttpClient? client, int length = 120)
     {
         var body = new JsonObject

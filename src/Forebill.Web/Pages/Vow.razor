@@ -1,0 +1,47 @@
+@page "/promise"
+@inject Workbench W
+<PageTitle>What can you promise? - Forebill</PageTitle>
+<section class="desk">
+    <header class="desk-top">
+        <div>
+            <h1 tabindex="-1">What can you promise?</h1>
+            <p>@(_p?.Say ?? "The code has an error right now. Correct it under Estimate.")</p>
+        </div>
+    </header>
+    @if (_p is { } p)
+    {
+        @if (p.Links.Count > 0)
+        {
+            <h2>How long it can be down</h2>
+            <ol class="gate">
+                @foreach (var l in p.Links)
+                {
+                    <li class="@(l.Better is null ? "" : "partly")">
+                        <h2><code>@Map.Plain(l.Name)</code></h2>
+                        <p><b>@Promise.Percent(l.Percent)</b>, up to @Promise.Long(Promise.Minutes(l.Percent)) a month: @l.Why</p>
+                    </li>
+                }
+            </ol>
+        }
+        @if (p.Helps.Any())
+        {
+            <h2>What raises it</h2>
+            <ol class="gate">
+                @foreach (var (l, total) in p.Helps) { <li><h2><code>@Map.Plain(l.Name)</code></h2><p><b>@Promise.Percent(p.Total) to @Promise.Percent(total)</b> with @l.How</p></li> }
+            </ol>
+        }
+        @if (p.Stores.Count > 0)
+        {
+            <h2>What a bad day can take</h2>
+            <ol class="gate">
+                @foreach (var d in p.Stores) { <li class="@(d.All ? "no" : "")"><h2><code>@Map.Plain(d.Name)</code></h2><p>@d.Lost. It can go back: @(d.All ? "no, " : "")@d.Back.</p></li> }
+            </ol>
+        }
+        @if (p.Dark.Count > 0) { <p>No number here for @string.Join(", ", p.Dark.Select(Map.Plain)). Read the agreement of the provider.</p> }
+        <p class="fine">@Promise.Note A restore that nobody has tried is a hope.</p>
+    }
+</section>
+@code {
+    Promise? _p;
+    protected override void OnInitialized() { if (W.Result is null) W.OpenSample(); if (!W.Stale && W.Result is not null) _p = Promise.Of(W.Result.Project, W.View); }
+}

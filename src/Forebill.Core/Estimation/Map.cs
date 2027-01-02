@@ -32,6 +32,8 @@ public sealed class Map
         return list;
     }
 
+    /// <summary>What names this part in any way, also rules and settings that stand beside it.</summary>
+    public IEnumerable<string> Beside(string name) => _all.Where(l => l.To == name).Select(l => l.From);
     public IReadOnlyCollection<Place> Places(string name) => _places.GetValueOrDefault(name) ?? [];
     /// <summary>Everything that can stop this part: itself, what it needs, and the rules and rights around those, with the number of steps.</summary>
     public List<(string Name, int Steps)> Behind(string name)
@@ -47,8 +49,8 @@ public sealed class Map
     static readonly Regex Rules = new(@"_rule\.|_policy|policy_|_attachment\.|_association\.|_permission\.|firewall|parameter_group", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     // These look at another part or give it rights. They do not stop when it stops.
-    static readonly Regex Beside = new(@"alarm|metric|_permission|_attachment$|_association$|dashboard|log_group|diagnostic|monitor|alert|iam_|role|policy|security_group|firewall|backup|lifecycle|versioning|public_access|tag|random_|null_|resource_group$|k8s_other|budget", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
-    public static bool Counts(string type) => !Beside.IsMatch(type);
+    static readonly Regex Aside = new(@"alarm|metric|_permission|_attachment$|_association$|dashboard|log_group|diagnostic|monitor|alert|iam_|role|policy|security_group|firewall|backup|lifecycle|versioning|public_access|tag|random_|null_|resource_group$|k8s_other|budget", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    public static bool Counts(string type) => !Aside.IsMatch(type);
 
     public static Map Of(Project project, IReadOnlyDictionary<string, string>? files)
     {
